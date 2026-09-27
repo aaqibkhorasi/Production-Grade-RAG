@@ -22,6 +22,12 @@ The corpus is three real SBA source documents, fetched from their official URLs 
 > - **Always verify against the primary source.** Every answer cites the document and paragraph it came from precisely so you can check it. Check it. The authoritative texts are published by the [U.S. Small Business Administration](https://www.sba.gov) and on [eCFR](https://www.ecfr.gov).
 > - **Not affiliated with the SBA.** This is an independent project. It is not endorsed by, sponsored by, or connected to the Small Business Administration or any government agency. The source documents it indexes are public U.S. government works.
 
+## What it looks like
+
+<img src="docs/diagrams/ui-screenshot.png" alt="The assistant answering a question about equity injection, with its sources expanded" width="620">
+
+A real answer from the running system. Every claim traces to a source panel, and expanding one shows the heading path it came from — `Section B > Chapter 2: 7(a) Small & SBA Express > Credit Standards > Underwriting` — followed by the regulation text verbatim. That path is carried in the chunk itself, which is what lets both the retriever and the reader locate a claim inside an 900,000-character document.
+
 ## Why this project exists
 
 Most RAG demos stop at "embed some text, stuff it in a prompt." The interesting problems start after that: knowing when *not* to answer, proving the answer came from the source, and catching quality regressions before they ship. This repo is built around those three concerns.
