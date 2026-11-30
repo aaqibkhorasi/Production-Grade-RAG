@@ -1,6 +1,7 @@
 import { AlertCircle, Menu, RotateCw, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import Markdown from 'react-markdown'
+import AssistantMessage from './AssistantMessage'
 import { useChat } from '../hooks/useChat'
 import type { ConversationsStore } from '../hooks/useConversations'
 import type { Message } from '../lib/types'
@@ -10,8 +11,8 @@ import ProgressSteps from './ProgressSteps'
 import UserMessage from './UserMessage'
 
 /**
- * How an assistant message renders. Kept deliberately small: Task 10 swaps
- * this for richer answer/decline cards with confidence and sources.
+ * An error reply (with Retry) or the in-flight streaming answer, which stays
+ * plain markdown: grounding and confidence aren't known until it finishes.
  */
 function AssistantReply({ message, onRetry }: { message: Message; onRetry?: () => void }) {
   if (message.error) {
@@ -79,11 +80,18 @@ export default function ChatView({ store, onOpenSidebar }: Props) {
             {messages.map((m, i) =>
               m.role === 'user' ? (
                 <UserMessage key={m.id} content={m.content} />
-              ) : (
+              ) : m.error ? (
                 <AssistantReply
                   key={m.id}
                   message={m}
-                  onRetry={m.error && i === messages.length - 1 && !inFlight ? retry : undefined}
+                  onRetry={i === messages.length - 1 && !inFlight ? retry : undefined}
+                />
+              ) : (
+                <AssistantMessage
+                  key={m.id}
+                  message={m}
+                  question={messages[i - 1]?.role === 'user' ? messages[i - 1].content : undefined}
+                  onReask={(q) => void send(q)}
                 />
               ),
             )}

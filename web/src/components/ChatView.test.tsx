@@ -157,6 +157,80 @@ describe('ChatView', () => {
     ])
   })
 
+  it('renders a finished answer with its confidence and source cards', async () => {
+    const s = controlledStream()
+    render(<App />)
+    await userEvent.type(screen.getByRole('textbox', { name: /message/i }), 'What is the fee?{Enter}')
+    act(() => {
+      s.handlers.onCitations([
+        {
+          source_doc: 'notice',
+          title: 'FY 2026 Fee Notice',
+          url: 'https://www.sba.gov/fees',
+          effective_date: '2025-10-01',
+          program: '7a',
+          heading_path: '',
+          chunk_text: 'The annual service fee is 0.55%.',
+        },
+      ])
+      s.handlers.onToken('The fee is 0.55%.')
+    })
+    // While streaming: plain markdown only, no cards yet.
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    act(() => {
+      s.handlers.onGrounded(true)
+      s.handlers.onConfidence({ tier: 'strong', label: 'Strong match', reasons: ['Verified'] })
+    })
+    await s.resolve()
+    expect(screen.getByText('Strong match')).toBeInTheDocument()
+    expect(screen.getByRole('article', { name: /FY 2026 Fee Notice/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy answer' })).toBeInTheDocument()
+  })
+
+  it('shows a decline card whose suggestions send a new question', async () => {
+    const s = controlledStream()
+    render(<App />)
+    await userEvent.type(screen.getByRole('textbox', { name: /message/i }), EXAMPLE_QUESTIONS[1] + '{Enter}')
+    act(() => {
+      s.handlers.onToken("I couldn't find that.")
+      s.handlers.onGrounded(false)
+    })
+    await s.resolve()
+    expect(screen.getByRole('heading', { name: 'Not covered in these documents' })).toBeInTheDocument()
+    expect(screen.queryByText("I couldn't find that.")).not.toBeInTheDocument()
+
+    mockStream.mockResolvedValueOnce(undefined)
+    await userEvent.click(screen.getByRole('button', { name: EXAMPLE_QUESTIONS[2] }))
+    expect(mockStream).toHaveBeenLastCalledWith(
+      EXAMPLE_QUESTIONS[2],
+      expect.any(Array),
+      expect.any(Object),
+      expect.any(AbortSignal),
+    )
+  })
+
+  it('renders saved assistant messages with malformed citations and confidence', async () => {
+    localStorage.setItem(
+      'sba-chat:v1',
+      JSON.stringify([
+        {
+          id: 'c1',
+          title: 'Old chat',
+          createdAt: 1,
+          updatedAt: 1,
+          messages: [
+            { id: 'u', role: 'user', content: 'Old question' },
+            { id: 'a', role: 'assistant', content: 'Old answer', citations: { bad: true }, confidence: 'high' },
+          ],
+        },
+      ]),
+    )
+    render(<App />)
+    await userEvent.click(within(screen.getByRole('navigation', { name: /chats/i })).getByText('Old chat'))
+    expect(screen.getByText('Old answer')).toBeInTheDocument()
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+  })
+
   it('New chat creates a conversation titled from its first question', async () => {
     mockStream.mockResolvedValue(undefined)
     render(<App />)
