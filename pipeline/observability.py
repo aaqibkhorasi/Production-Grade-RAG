@@ -63,18 +63,33 @@ def _mask_value(value: Any) -> Any:
     return value  # numbers, bools, None: a long float is not a card number
 
 
-def _mask_attribute(value: Any) -> Any:
-    """Masked attribute value, or the same object when nothing changed."""
+def _is_metadata_key(key: str) -> bool:
+    return ".metadata." in key or key.endswith(".metadata")
+
+
+def _regex_mask_raw(value: str) -> str:
+    masked = regex_mask(value)
+    return value if masked == value else masked
+
+
+def _mask_attribute(key: str, value: Any) -> Any:
+    """Masked attribute value, or the same object when nothing changed.
+
+    The SDK passes str input/output through raw, but JSON-encodes every
+    metadata value. Raw strings are always regex-masked, even when they
+    look like a number. Metadata is decoded so that real numbers (scores)
+    are kept and only the strings inside are masked."""
     if isinstance(value, str):
-        # The SDK JSON-encodes input/output/metadata; mask the strings inside
-        # rather than the encoding, so numbers are left alone.
+        if not _is_metadata_key(key):
+            return _regex_mask_raw(value)
         try:
             decoded = json.loads(value)
         except (ValueError, TypeError):
-            masked = regex_mask(value)
-            return value if masked == value else masked
+            return _regex_mask_raw(value)
+        if not isinstance(decoded, (str, list, dict)):
+            return value  # a JSON number/bool/null the SDK encoded
         masked = _mask_value(decoded)
-        return value if masked == decoded else json.dumps(masked)
+        return value if masked == decoded else json.dumps(masked, separators=(",", ":"), ensure_ascii=False)
     if isinstance(value, (list, tuple)) and all(isinstance(v, str) for v in value):
         masked = tuple(regex_mask(v) for v in value)
         return value if list(masked) == list(value) else masked
@@ -91,7 +106,7 @@ def _mask_otel_spans(*, params):
     for identifier, span in params.spans.items():
         changed = {}
         for key, value in span.attributes.items():
-            masked = _mask_attribute(value)
+            masked = _mask_attribute(key, value)
             if masked is not value:
                 changed[key] = masked
         if changed:

@@ -299,7 +299,10 @@ def test_mask_otel_spans_regex_masks_every_string_attribute():
         instrumentation_scope_name="langfuse-sdk",
         instrumentation_scope_version=None,
         attributes={
-            "langfuse.observation.input": json.dumps("mail jane@example.com"),
+            # The SDK sends str input/output raw, not JSON-encoded.
+            "langfuse.observation.input": "mail jane@example.com",
+            "langfuse.observation.output": "4111111111111111",
+            "langfuse.observation.metadata.question_echo": json.dumps("4111111111111111"),
             "langfuse.observation.metadata.top_rerank_score": json.dumps(0.123456789012345),
             "langfuse.observation.metadata.note": json.dumps({"x": ["ssn 123-45-6789"]}),
             "plain": "card 4111 1111 1111 1111",
@@ -312,9 +315,47 @@ def test_mask_otel_spans_regex_masks_every_string_attribute():
     result = observability._mask_otel_spans(params=MaskOtelSpansParams(spans={ident: span}))
 
     patched = result.span_patches[ident].set_attributes
-    assert json.loads(patched["langfuse.observation.input"]) == "mail [EMAIL]"
+    assert patched["langfuse.observation.input"] == "mail [EMAIL]"
+    # A bare-number string parses as JSON, but it is raw text and must still be masked.
+    assert patched["langfuse.observation.output"] == "[CARD]"
+    assert json.loads(patched["langfuse.observation.metadata.question_echo"]) == "[CARD]"
     assert json.loads(patched["langfuse.observation.metadata.note"]) == {"x": ["ssn [SSN]"]}
     assert patched["plain"] == "card [CARD]"
     # Numbers and clean strings are left alone (a long float is not a card number).
     assert "langfuse.observation.metadata.top_rerank_score" not in patched
     assert "count" not in patched and "clean" not in patched
+
+
+def test_real_sdk_export_contains_no_raw_identifiers(monkeypatch):
+    """End to end through the pinned SDK's exporter path, offline."""
+    from langfuse import Langfuse
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-test")
+    monkeypatch.setenv("LANGFUSE_BASE_URL", "http://127.0.0.1:9")  # never reached
+    monkeypatch.delenv("PII_MASKING", raising=False)
+    exporter = InMemorySpanExporter()
+    client = Langfuse(mask_otel_spans=observability._mask_otel_spans, span_exporter=exporter)
+    monkeypatch.setattr(observability, "client_factory", lambda: client)
+    monkeypatch.setattr(observability, "_client_cache", None)
+
+    handle = observability.start_trace(TRACE_ID)
+    handle.node_finished("retrieve", 1, 2_000_000)
+    # Simulate masking having missed everything: the export hook must still scrub.
+    handle.finish(
+        question="4111111111111111",
+        answer="email jane@example.com or ssn 123-45-6789",
+        metadata={"top_rerank_score": 0.123456789012345, "note": "card 4111 1111 1111 1111"},
+        llm_usage=[{"name": "generate", "model": "m-1", "input_tokens": 10, "output_tokens": 2}],
+    )
+    client.flush()
+
+    spans = exporter.get_finished_spans()
+    assert spans
+    exported = json.dumps([dict(s.attributes) for s in spans], default=str)
+    for raw in ("4111111111111111", "4111 1111 1111 1111", "jane@example.com", "123-45-6789"):
+        assert raw not in exported
+    root = next(s for s in spans if s.name == "query")
+    assert root.attributes["langfuse.observation.input"] == "[CARD]"
+    assert json.loads(root.attributes["langfuse.observation.metadata.top_rerank_score"]) == 0.123456789012345
