@@ -99,7 +99,9 @@ Both diagrams are editable — the `.drawio` sources live alongside the exports 
   - `cohere.rerank-v3-5:0` (reranking)
   - `amazon.titan-embed-text-v2:0` (embeddings)
   - `us.anthropic.claude-haiku-4-5-20251001-v1:0` (generation)
-- An IAM identity with `bedrock:Rerank` and `bedrock:InvokeModel`
+- An IAM identity with `bedrock:Rerank`, `bedrock:InvokeModel` and `bedrock:ApplyGuardrail`
+
+**PII masking (one-time setup).** Text sent to tracing is masked with a Bedrock Guardrail. The owner runs `python scripts/create_guardrail.py` once and copies the printed `PII_GUARDRAIL_ID` and `PII_GUARDRAIL_VERSION` into `.env`. Confirm current Guardrails pricing on the official Amazon Bedrock pricing page before running it. If masking fails for any reason, the text is replaced with `[redaction unavailable]` rather than sent raw.
 
 Model access is granted per-region in the Bedrock console and is not enabled by default — if you skip this step, the first query fails with an access-denied error.
 
