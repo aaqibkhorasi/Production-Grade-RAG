@@ -41,11 +41,14 @@ def assess(state: QueryState) -> dict:
         reasons.append(f"All from {entry.title if entry else docs[0]}")
     elif len(docs) > 1:
         reasons.append(f"Drawn from {len(docs)} documents")
-    reasons.append(
-        "One passage clearly matched best"
-        if tier == "strong"
-        else "Several passages matched about equally — check the sources"
-    )
+    # Flatness is only meaningful in three-tier mode; two-tier mode exists
+    # because it did not predict answer quality.
+    if THREE_TIERS_ENABLED:
+        reasons.append(
+            "One passage clearly matched best"
+            if tier == "strong"
+            else "Several passages matched about equally — check the sources"
+        )
 
     if not THREE_TIERS_ENABLED:
         tier = "verified"

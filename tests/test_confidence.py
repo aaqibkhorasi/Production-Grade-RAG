@@ -71,3 +71,10 @@ def test_reasons_fall_back_to_raw_source_doc_and_pluralize():
     r = assess(_state([0.9, 0.5], docs=("unknown.pdf", "unknown.pdf")))
     assert r["reasons"][0] == "Checked against 2 source passages"
     assert r["reasons"][1] == "All from unknown.pdf"
+
+
+def test_two_tier_mode_omits_flatness_reasons(monkeypatch):
+    monkeypatch.setattr(confidence, "THREE_TIERS_ENABLED", False)
+    for scores in ([0.9], [0.9, 0.89]):
+        reasons = assess(_state(scores))["reasons"]
+        assert reasons == ["Checked against 1 source passage", "All from SBA SOP 50 10 8.1"]
