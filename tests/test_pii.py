@@ -110,3 +110,20 @@ def test_guardrail_json_lists_required_entities_and_ein_regex():
     assert cfg["regexesConfig"][0]["pattern"] == r"\b\d{2}-\d{7}\b"
     assert spec["blockedInputMessaging"] == spec["blockedOutputsMessaging"] == "[blocked]"
     assert "contentPolicyConfig" not in spec and "topicPolicyConfig" not in spec and "wordPolicyConfig" not in spec
+
+
+def test_real_client_has_short_timeouts_and_no_retries(monkeypatch):
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "x")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "x")
+    cfg = pii._build_client("us-east-1").meta.config
+    assert cfg.connect_timeout == 1
+    assert cfg.read_timeout == 2
+    assert cfg.retries["total_max_attempts"] == 1
+
+
+def test_regex_order_matters_card_before_phone_ssn_ein():
+    # A phone-first order would split these card numbers.
+    assert regex_mask("4111 555 123 4567 123") == "[CARD]"
+    assert regex_mask("4111-1111-1111-1111") == "[CARD]"
+    # SSN/EIN/phone each keep their own label.
+    assert regex_mask("123-45-6789, 12-3456789, 555-123-4567") == "[SSN], [EIN], [PHONE]"

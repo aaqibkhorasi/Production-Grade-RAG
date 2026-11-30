@@ -36,6 +36,15 @@ def masking_mode() -> Literal["guardrail", "off"]:
     return "guardrail"
 
 
+def _build_client(region_name: str | None = None):
+    # One attempt total (no retries), ~3 s worst case.
+    return boto3.client(
+        "bedrock-runtime",
+        region_name=region_name or os.getenv("AWS_REGION"),
+        config=Config(connect_timeout=1, read_timeout=2, retries={"total_max_attempts": 1, "mode": "standard"}),
+    )
+
+
 def mask_text(text: str, client=None) -> str:
     """Mask personal data before text leaves the system. Fails closed."""
     try:
@@ -45,11 +54,7 @@ def mask_text(text: str, client=None) -> str:
         if not guardrail_id:
             return REDACTION_UNAVAILABLE
         if client is None:
-            client = boto3.client(
-                "bedrock-runtime",
-                region_name=os.getenv("AWS_REGION"),
-                config=Config(connect_timeout=2, read_timeout=3, retries={"max_attempts": 1}),
-            )
+            client = _build_client()
         response = client.apply_guardrail(
             guardrailIdentifier=guardrail_id,
             guardrailVersion=os.getenv("PII_GUARDRAIL_VERSION", "DRAFT"),
