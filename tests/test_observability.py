@@ -359,3 +359,140 @@ def test_real_sdk_export_contains_no_raw_identifiers(monkeypatch):
     root = next(s for s in spans if s.name == "query")
     assert root.attributes["langfuse.observation.input"] == "[CARD]"
     assert json.loads(root.attributes["langfuse.observation.metadata.top_rerank_score"]) == 0.123456789012345
+
+
+# --- golden set as a dataset ---------------------------------------------------
+
+
+class _FakeOtelSpan:
+    def __init__(self):
+        self.attributes: dict = {}
+
+    def set_attributes(self, attrs):
+        self.attributes.update(attrs)
+
+
+class _FakeDatasets:
+    def __init__(self, owner):
+        self.owner = owner
+
+    def get(self, dataset_name):
+        return type("D", (), {"id": "ds-1"})()
+
+
+class FakeDatasetLangfuse(FakeLangfuse):
+    def __init__(self):
+        super().__init__()
+        self.datasets: list[dict] = []
+        self.items: list[dict] = []
+        self.linked: list[FakeObservation] = []
+        self.api = type("Api", (), {"datasets": _FakeDatasets(self)})()
+
+    def _get_project_id(self):
+        return "proj-1"
+
+    def create_dataset(self, **kwargs):
+        self.datasets.append(kwargs)
+
+    def create_dataset_item(self, **kwargs):
+        self.items.append(kwargs)
+
+    def start_observation(self, **kwargs):
+        obs = super().start_observation(**kwargs)
+        obs._otel_span = _FakeOtelSpan()
+        obs.id = "obs-1"
+        return obs
+
+
+@pytest.fixture
+def ds_fake(monkeypatch):
+    client = FakeDatasetLangfuse()
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    monkeypatch.setattr(observability, "client_factory", lambda: client)
+    monkeypatch.setattr(observability, "_client_cache", None)
+    return client
+
+
+CASES = [
+    {"id": "c1", "category": "answerable", "question": "Q1?", "reference_answer": "A1", "expected_source_doc": "sop.docx"},
+    {"id": "c2", "category": "should_decline", "question": "Q2?", "reference_answer": "", "expected_source_doc": ""},
+]
+
+
+def test_eval_run_name_uses_head_ref_on_pull_requests(monkeypatch):
+    monkeypatch.setenv("GITHUB_HEAD_REF", "feat/x")
+    monkeypatch.setenv("GITHUB_REF_NAME", "123/merge")
+    monkeypatch.setenv("GITHUB_SHA", "abcdef0123456789")
+    assert observability.eval_run_name() == "feat/x@abcdef0"
+
+
+def test_eval_run_name_uses_ref_name_on_push(monkeypatch):
+    monkeypatch.setenv("GITHUB_HEAD_REF", "")
+    monkeypatch.setenv("GITHUB_REF_NAME", "main")
+    monkeypatch.setenv("GITHUB_SHA", "abcdef0123456789")
+    assert observability.eval_run_name() == "main@abcdef0"
+
+
+def test_sync_dataset_upserts_one_item_per_case(ds_fake):
+    observability.sync_dataset(CASES)
+
+    assert ds_fake.datasets[0]["name"] == "sba-golden"
+    assert [i["id"] for i in ds_fake.items] == ["c1", "c2"]
+    first = ds_fake.items[0]
+    assert first["dataset_name"] == "sba-golden"
+    assert first["input"] == "Q1?"
+    assert first["expected_output"] == "A1"
+    assert first["metadata"] == {"category": "answerable", "expected_source_doc": "sop.docx"}
+
+
+def test_record_eval_case_skips_none_scores(ds_fake):
+    observability.record_eval_case(
+        "c1", TRACE_ID, "feat/x@abcdef0",
+        {"faithfulness": 0.9, "contextual_precision": None, "grounded": 1.0},
+    )
+
+    assert {s["name"]: s["value"] for s in ds_fake.scores} == {"faithfulness": 0.9, "grounded": 1.0}
+    assert all(s["trace_id"] == TRACE_ID and s["data_type"] == "NUMERIC" for s in ds_fake.scores)
+
+
+def test_record_eval_case_links_trace_to_dataset_item_under_run_name(ds_fake):
+    observability.record_eval_case("c1", TRACE_ID, "feat/x@abcdef0", {})
+
+    span = ds_fake.roots[0]
+    assert span.kwargs["trace_context"] == {"trace_id": TRACE_ID}
+    attrs = span._otel_span.attributes
+    assert attrs["langfuse.experiment.name"] == "feat/x@abcdef0"
+    assert attrs["langfuse.experiment.item.id"] == "c1"
+    assert attrs["langfuse.experiment.dataset.id"] == "ds-1"
+    assert len(attrs["langfuse.experiment.id"]) == 16
+    assert span.ended
+
+
+@pytest.mark.parametrize("key", [None, ""])
+def test_eval_helpers_are_noops_without_keys(monkeypatch, key):
+    if key is None:
+        monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
+    else:
+        monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", key)
+    calls = []
+    monkeypatch.setattr(observability, "client_factory", lambda: calls.append(1))
+    monkeypatch.setattr(observability, "_client_cache", None)
+
+    assert isinstance(observability.start_trace(TRACE_ID), observability.NoopTrace)
+    observability.sync_dataset(CASES)
+    observability.record_eval_case("c1", TRACE_ID, "r", {"grounded": 1.0})
+    observability.score_feedback(TRACE_ID, 1, None, None)
+    assert calls == []
+
+
+def test_eval_helpers_swallow_errors(monkeypatch, caplog):
+    client = FakeDatasetLangfuse()
+    client.fail = True
+    client.create_dataset = lambda **k: (_ for _ in ()).throw(ConnectionError("Jane Roe"))
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    monkeypatch.setattr(observability, "client_factory", lambda: client)
+    monkeypatch.setattr(observability, "_client_cache", None)
+    with caplog.at_level(logging.WARNING):
+        observability.sync_dataset(CASES)
+        observability.record_eval_case("c1", TRACE_ID, "r", {"grounded": 1.0})
+    assert "Jane Roe" not in caplog.text
