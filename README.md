@@ -26,7 +26,7 @@ The corpus is three real SBA source documents, fetched from their official URLs 
 
 <img src="docs/diagrams/ui-screenshot.png" alt="The chat UI answering a question about equity injection, with its sources expanded" width="620">
 
-A real answer from the running system. Every claim traces to a source panel, and expanding one shows the heading path it came from — `Section B > Chapter 2: 7(a) Small & SBA Express > Credit Standards > Underwriting` — followed by the regulation text verbatim. That path is carried in the chunk itself, which is what lets both the retriever and the reader locate a claim inside an 900,000-character document.
+An example answer. Every claim traces to a source panel, and expanding one shows the heading path it came from — `Section B > Chapter 2: 7(a) Small & SBA Express > Credit Standards > Underwriting` — followed by the regulation text verbatim. That path is carried in the chunk itself, which is what lets both the retriever and the reader locate a claim inside an 900,000-character document.
 
 ## Why this project exists
 

@@ -134,7 +134,7 @@
 
     <mxCell id="e78" style="edgeStyle=none;html=1;startArrow=block;startFill=1;endArrow=block;endFill=1;strokeColor=#2C5282;strokeWidth=3;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="box7" target="box8"><mxGeometry relative="1" as="geometry" /></mxCell>
 
-    <mxCell id="footer" value="Built with LangGraph · FastAPI · Streamlit · AWS Bedrock (Claude, Titan, Cohere) · Chroma · DeepEval · GitHub Actions" style="text;html=1;fontSize=11;fontStyle=2;align=center;fontColor=#777777;" vertex="1" parent="1">
+    <mxCell id="footer" value="Built with LangGraph · FastAPI · React · AWS Bedrock (Claude, Titan, Cohere) · Chroma · DeepEval · GitHub Actions" style="text;html=1;fontSize=11;fontStyle=2;align=center;fontColor=#777777;" vertex="1" parent="1">
       <mxGeometry x="140" y="925" width="1370" height="22" as="geometry" />
     </mxCell>
   </root>

@@ -75,7 +75,7 @@
     </mxCell>
 
     <!-- ===================== UI CONTAINER ===================== -->
-    <mxCell id="ui" value="② Streamlit UI&#10;(ChatGPT-style,&#10;SSE streaming client)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFE6CC;strokeColor=#D79B00;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+    <mxCell id="ui" value="② React chat UI&#10;(saved chats,&#10;SSE streaming client)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFE6CC;strokeColor=#D79B00;fontSize=12;fontStyle=1;" vertex="1" parent="1">
       <mxGeometry x="210" y="555" width="170" height="70"  as="geometry" />
     </mxCell>
 
