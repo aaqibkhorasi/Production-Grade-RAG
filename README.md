@@ -282,7 +282,7 @@ A 👎 on an answer is a lead for a new golden case, not a case itself. The loop
 
 1. In Langfuse, filter traces by a low `user_feedback` score and read the ones worth keeping.
 2. Add each useful trace to a dataset named `feedback-candidates`, and write the expected answer yourself. Set the item metadata `expected_source_doc` (the document the answer should cite) and `category` (`answerable` or `should_decline`; it defaults to `answerable`).
-3. Run `python scripts/export_feedback_cases.py`. It writes `eval/candidates.json` in the `golden_qa.json` format and skips, with a warning naming only the item id, any item missing a question, an expected answer, or (for answerable cases) a source document. It exits non-zero if Langfuse isn't configured.
+3. Run `python scripts/export_feedback_cases.py`. It writes `eval/candidates.json` in the `golden_qa.json` format and skips, with a warning naming only the item id, any item with no question, an unknown category, or (for answerable cases) no expected answer or source document. A `should_decline` item needs neither: its `reference_answer` is `null` unless you wrote one. It exits non-zero if Langfuse isn't configured.
 4. Review the candidates and merge the good ones into `eval/golden_qa.json` by hand. The script never writes that file.
 
 ## CI
