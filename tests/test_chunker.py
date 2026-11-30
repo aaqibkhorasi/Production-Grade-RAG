@@ -125,3 +125,23 @@ def test_sections_large_enough_to_stand_alone_are_not_packed_together():
     assert len(chunks) == 2
     assert "Annual Service Fee" in chunks[0].text
     assert "EWCP" not in chunks[0].text
+
+
+def test_chunk_heading_path_is_first_section_heading():
+    document = _sectioned(
+        Section(heading_path=("Section A", "Fees"), text="The fee is 0.25%."),
+        Section(heading_path=("Section B",), text="Call the field office."),
+    )
+
+    chunks = chunk_document(document)
+
+    assert len(chunks) == 1  # packed together, so the first section names the chunk
+    assert chunks[0].heading_path == "Section A > Fees"
+
+
+def test_chunk_heading_path_empty_when_section_has_no_heading():
+    document = _sectioned(Section(heading_path=(), text="Unlabelled preamble text."))
+
+    chunks = chunk_document(document)
+
+    assert chunks[0].heading_path == ""

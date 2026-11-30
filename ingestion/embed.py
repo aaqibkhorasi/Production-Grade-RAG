@@ -32,6 +32,7 @@ def upsert_chunks(chunks: list[Chunk], collection=None, persist_dir: str = "chro
                 "effective_date": c.effective_date,
                 "program": c.program,
                 "chunk_index": c.chunk_index,
+                "heading_path": c.heading_path,
             }
             for c in chunks
         ],

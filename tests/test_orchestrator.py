@@ -9,7 +9,7 @@ from ingestion.orchestrator import run_ingestion
 def test_run_ingestion_processes_all_manifest_entries(tmp_path):
     fake_document = Document(text="irrelevant", source_doc="x", effective_date="2026-01-01", program="core")
     fake_chunks = [
-        Chunk(chunk_id="c1", text="t", source_doc="x", effective_date="2026-01-01", program="core", chunk_index=0)
+        Chunk(chunk_id="c1", text="t", source_doc="x", effective_date="2026-01-01", program="core", chunk_index=0, heading_path="")
     ]
 
     with (

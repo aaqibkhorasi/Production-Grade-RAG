@@ -6,6 +6,7 @@ class Citation(TypedDict):
     effective_date: str
     program: str
     chunk_text: str
+    heading_path: str
 
 
 class QueryState(TypedDict, total=False):
