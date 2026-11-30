@@ -1,6 +1,5 @@
 fastapi
 uvicorn[standard]
-streamlit
 requests
 pydantic
 langgraph
