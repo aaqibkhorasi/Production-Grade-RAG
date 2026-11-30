@@ -2,16 +2,26 @@ import json
 import logging
 import re
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from api.schemas import CitationResponse, IngestResponse, QueryRequest, QueryResponse
+from api.schemas import (
+    CitationResponse,
+    ConfidenceResponse,
+    FeedbackRequest,
+    IngestResponse,
+    QueryRequest,
+    QueryResponse,
+)
 from ingestion.embed import get_chroma_collection
 from ingestion.manifest import CORPUS_MANIFEST, entry_for
 from ingestion.orchestrator import run_ingestion
-from pipeline.graph import run_query
+from pipeline.confidence import assess
+from pipeline.runner import QueryRun, execute, new_trace_id
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Ask My Docs - SBA RAG")
 
@@ -47,36 +57,57 @@ def _split_for_replay(text: str) -> list[str]:
     return re.findall(r"\S+\s*", text)
 
 
+def _new_run(request: QueryRequest) -> QueryRun:
+    return QueryRun(trace_id=new_trace_id(), question=request.question, history=_bounded_history(request))
+
+
 @app.post("/query", response_model=QueryResponse)
 def query(request: QueryRequest) -> QueryResponse:
-    history = _bounded_history(request)
-    result = run_query(request.question, history=history)
+    run = _new_run(request)
+    for _node in execute(run):
+        pass
+    result = run.state
     return QueryResponse(
         answer=result["answer"],
         citations=[_citation_response(c) for c in result["citations"]],
         grounded=result["grounded"],
+        confidence=ConfidenceResponse(**assess(result)),
+        trace_id=run.trace_id,
     )
 
 
 @app.post("/query/stream")
 def query_stream(request: QueryRequest) -> StreamingResponse:
-    def event_source():
-        history = _bounded_history(request)
-        # Correctness-first: run the full graph (retrieve -> grounding_gate ->
-        # generate -> grounding_check) before showing anything to the client.
-        # The answer is only ever "streamed" after it has already been verified --
-        # this endpoint never shows text the grounding check hasn't approved.
-        result = run_query(request.question, history=history)
+    run = _new_run(request)
 
-        yield _sse("citations", {"citations": result["citations"]})
+    def event_source():
+        # Correctness-first: run the full graph (retrieve -> grounding_gate ->
+        # generate -> grounding_check) before showing any answer text. The
+        # answer is only ever "streamed" after it has already been verified --
+        # this endpoint never shows text the grounding check hasn't approved.
+        for node in execute(run):
+            yield _sse("progress", {"step": node})
+        result = run.state
+
+        citations = [_citation_response(c).model_dump() for c in result["citations"]]
+        yield _sse("citations", {"citations": citations})
 
         for piece in _split_for_replay(result["answer"]):
             yield _sse("token", {"text": piece})
 
         yield _sse("grounded", {"grounded": result["grounded"]})
+        yield _sse("confidence", assess(result))
+        yield _sse("trace", {"trace_id": run.trace_id})
         yield _sse("done", {})
 
     return StreamingResponse(event_source(), media_type="text/event-stream")
+
+
+@app.post("/feedback", status_code=204)
+def feedback(request: FeedbackRequest) -> Response:
+    # Never log the comment: it is free text from the user.
+    logger.info("feedback trace_id=%s value=%s reason=%s", request.trace_id, request.value, request.reason)
+    return Response(status_code=204)
 
 
 @app.post("/ingest", response_model=IngestResponse)
@@ -88,7 +119,8 @@ def ingest() -> IngestResponse:
 def health() -> JSONResponse:
     try:
         chunks = int(get_chroma_collection().count())
-    except Exception:
+    except Exception as exc:
+        logger.warning("health check could not read index: %s", type(exc).__name__)
         chunks = 0
     if chunks <= 0:
         return JSONResponse({"status": "no_index", "index_chunks": 0}, status_code=503)
