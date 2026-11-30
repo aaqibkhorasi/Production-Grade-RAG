@@ -110,6 +110,8 @@ def retrieve(state: QueryState, collection=None) -> QueryState:
                 effective_date=c["metadata"]["effective_date"],
                 program=c["metadata"]["program"],
                 chunk_text=c["text"],
+                # Absent on chunks indexed before the field existed.
+                heading_path=c["metadata"].get("heading_path", ""),
             )
             for c in top_candidates
         ]

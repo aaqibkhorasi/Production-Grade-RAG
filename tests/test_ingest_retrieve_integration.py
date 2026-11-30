@@ -23,6 +23,7 @@ def test_retrieve_round_trips_metadata_written_by_upsert_chunks():
             effective_date="2026-10-01",
             program="core",
             chunk_index=0,
+            heading_path="Section A > Fees",
         )
     ]
     fake_embedder = Mock()
@@ -44,3 +45,4 @@ def test_retrieve_round_trips_metadata_written_by_upsert_chunks():
     assert citation["effective_date"] == "2026-10-01"
     assert citation["program"] == "core"
     assert citation["chunk_text"] == "Minimum equity injection is 10%."
+    assert citation["heading_path"] == "Section A > Fees"

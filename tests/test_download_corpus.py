@@ -7,7 +7,7 @@ from ingestion.manifest import CORPUS_MANIFEST, ManifestEntry
 def test_download_entry_writes_file(tmp_path):
     entry = ManifestEntry(
         filename="test.pdf", url="https://example.com/test.pdf",
-        file_type="pdf", effective_date="2026-01-01", program="core",
+        file_type="pdf", effective_date="2026-01-01", program="core", title="Test document",
     )
     fake_response = Mock(content=b"pdf-bytes")
     fake_response.raise_for_status = Mock()
@@ -23,7 +23,7 @@ def test_download_entry_writes_file(tmp_path):
 def test_download_entry_skips_existing_file(tmp_path):
     entry = ManifestEntry(
         filename="test.pdf", url="https://example.com/test.pdf",
-        file_type="pdf", effective_date="2026-01-01", program="core",
+        file_type="pdf", effective_date="2026-01-01", program="core", title="Test document",
     )
     tmp_path.mkdir(parents=True, exist_ok=True)
     existing = tmp_path / "test.pdf"
@@ -55,7 +55,7 @@ def test_download_entry_retries_when_the_body_is_too_small(tmp_path):
     # corpus was rebuilt from a 1.4k challenge page.
     entry = ManifestEntry(
         filename="cfr.html", url="https://example.com/cfr.html",
-        file_type="html", effective_date="2026-01-01", program="affiliation",
+        file_type="html", effective_date="2026-01-01", program="affiliation", title="Test document",
         min_chars=50_000,
     )
     blocked = Mock(content=b"<html>Too many requests</html>")
@@ -76,7 +76,7 @@ def test_download_entry_retries_when_the_body_is_too_small(tmp_path):
 def test_download_entry_raises_after_exhausting_attempts(tmp_path):
     entry = ManifestEntry(
         filename="cfr.html", url="https://example.com/cfr.html",
-        file_type="html", effective_date="2026-01-01", program="affiliation",
+        file_type="html", effective_date="2026-01-01", program="affiliation", title="Test document",
         min_chars=50_000,
     )
     blocked = Mock(content=b"<html>Too many requests</html>")

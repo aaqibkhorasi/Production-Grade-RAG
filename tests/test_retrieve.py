@@ -271,3 +271,28 @@ def test_retrieve_keeps_a_second_source_that_ties_with_the_best_chunk():
     result = _retrieve_with(collection, ids, [0.90, 0.895], question="what is affiliation")
 
     assert [c["source_doc"] for c in result["retrieved_chunks"]] == ["cfr.html", "sop.docx"]
+
+
+def test_retrieve_citation_heading_path_defaults_to_empty_for_old_index():
+    # Chunks indexed before heading_path existed have no such metadata key.
+    fake_collection = Mock()
+    fake_collection.query.return_value = {"ids": [["c1"]]}
+    fake_collection.get.return_value = {
+        "ids": ["c1"],
+        "documents": ["doc"],
+        "metadatas": [{"source_doc": "a.docx", "effective_date": "2026-01-01", "program": "core"}],
+    }
+    fake_embedder = Mock()
+    fake_embedder.embed_query.return_value = [0.1, 0.2]
+
+    def fake_rerank(question, candidates, top_k, client=None):
+        return [{**candidates[0], "score": 0.9}]
+
+    with (
+        patch("pipeline.retrieve.get_embedding_model", return_value=fake_embedder),
+        patch("pipeline.retrieve.rank_by_bm25", return_value=[]),
+        patch("pipeline.retrieve.rerank", side_effect=fake_rerank),
+    ):
+        result = retrieve({"question": "q"}, collection=fake_collection)
+
+    assert result["retrieved_chunks"][0]["heading_path"] == ""
