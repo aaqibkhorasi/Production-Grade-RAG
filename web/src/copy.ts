@@ -72,3 +72,4 @@ export const PRIVACY =
 
 export const STORAGE_FULL_NOTICE = "Couldn't save this chat in your browser — storage is full.";
 export const EVICTED_NOTICE = "Older chats were removed to make room in your browser's storage.";
+export const CORRUPT_NOTICE = "Some saved chats couldn't be read and were set aside.";

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { EVICTED_NOTICE, STORAGE_FULL_NOTICE } from "../copy";
-import { loadConversations, saveConversations, titleFrom } from "../lib/storage";
+import { CORRUPT_NOTICE, EVICTED_NOTICE, STORAGE_FULL_NOTICE } from "../copy";
+import { loadConversationsWithStatus, saveConversations, titleFrom } from "../lib/storage";
 import type { Conversation, Message } from "../lib/types";
 
 export function newId(): string {
@@ -19,9 +19,12 @@ export type ConversationsStore = ReturnType<typeof useConversations>;
  * from that question.
  */
 export function useConversations() {
-  const [conversations, setConversations] = useState<Conversation[]>(loadConversations);
+  const [initial] = useState(loadConversationsWithStatus);
+  const [conversations, setConversations] = useState<Conversation[]>(initial.conversations);
   const [activeId, setActiveId] = useState<string>(newId);
-  const [storageNotice, setStorageNotice] = useState<string | null>(null);
+  const [storageNotice, setStorageNotice] = useState<string | null>(
+    initial.quarantined ? CORRUPT_NOTICE : null,
+  );
   // The latest list, so callbacks fired from async code never act on a stale copy.
   const listRef = useRef(conversations);
 
