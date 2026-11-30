@@ -1,5 +1,5 @@
 import { ThumbsDown, ThumbsUp } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FeedbackReason, Message } from '../lib/types'
 
 const REASONS: { label: string; reason: FeedbackReason }[] = [
@@ -29,7 +29,18 @@ export default function FeedbackBar({ message, originalQuestion, onSubmit, onRea
   const [reason, setReason] = useState<FeedbackReason | undefined>(saved?.value === -1 ? saved.reason : undefined)
   const [comment, setComment] = useState('')
 
+  // Last submission, so repeat clicks (double-click, re-click) don't send duplicates.
+  const lastKey = useRef(saved ? `${saved.value}|${saved.reason ?? ''}|` : undefined)
+
   if (!message.traceId) return null
+
+  function submit(value: 1 | -1, r?: FeedbackReason, c?: string): boolean {
+    const key = `${value}|${r ?? ''}|${c ?? ''}`
+    if (lastKey.current === key) return false
+    lastKey.current = key
+    onSubmit(value, r, c)
+    return true
+  }
 
   const down = open || saved?.value === -1
   const iconBtn = (on: boolean) =>
@@ -38,7 +49,7 @@ export default function FeedbackBar({ message, originalQuestion, onSubmit, onRea
   function pickReason(r: FeedbackReason) {
     setReason(r)
     if (r === 'other') return
-    onSubmit(-1, r, undefined)
+    if (!submit(-1, r)) return
     if ((r === 'missing_detail' || r === 'not_what_i_asked') && originalQuestion) onPrefill(originalQuestion)
   }
 
@@ -51,7 +62,7 @@ export default function FeedbackBar({ message, originalQuestion, onSubmit, onRea
         aria-pressed={saved?.value === 1}
         onClick={() => {
           setOpen(false)
-          onSubmit(1, undefined, undefined)
+          submit(1)
         }}
         className={iconBtn(saved?.value === 1)}
       >
@@ -104,7 +115,7 @@ export default function FeedbackBar({ message, originalQuestion, onSubmit, onRea
               />
               <button
                 type="button"
-                onClick={() => onSubmit(-1, 'other', comment.trim() || undefined)}
+                onClick={() => submit(-1, 'other', comment.trim() || undefined)}
                 className="rounded-lg bg-zinc-900 px-2.5 py-1 text-xs text-white dark:bg-zinc-100 dark:text-zinc-900"
               >
                 Send feedback
