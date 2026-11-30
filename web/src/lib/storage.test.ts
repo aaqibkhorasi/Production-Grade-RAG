@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CORRUPT_KEY, MAX_CONVERSATIONS, STORAGE_KEY, loadConversations, saveConversations, titleFrom } from "./storage";
+import { CORRUPT_KEY, MAX_CONVERSATIONS, STORAGE_KEY, loadConversations, loadConversationsWithStatus, saveConversations, titleFrom } from "./storage";
 import type { Conversation } from "./types";
 
 const conv = (id: string, updatedAt: number): Conversation => ({
@@ -90,6 +90,22 @@ describe("storage", () => {
     });
     expect(loadConversations()).toEqual([]);
     expect(saveConversations([conv("a", 1)])).toEqual({ evicted: 0, saved: false });
+  });
+
+  it("reports quarantined for unparseable or wrong-shaped data, even if the backup fails", () => {
+    expect(loadConversationsWithStatus()).toEqual({ conversations: [], quarantined: false });
+    localStorage.setItem(STORAGE_KEY, "{not json");
+    expect(loadConversationsWithStatus()).toEqual({ conversations: [], quarantined: true });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([{ id: 1 }]));
+    expect(loadConversationsWithStatus().quarantined).toBe(true);
+    localStorage.setItem(STORAGE_KEY, "{not json");
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("full");
+    });
+    expect(loadConversationsWithStatus().quarantined).toBe(true);
+    spy.mockRestore();
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([]));
+    expect(loadConversationsWithStatus().quarantined).toBe(false);
   });
 
   it("titleFrom truncates at 60 chars with an ellipsis", () => {

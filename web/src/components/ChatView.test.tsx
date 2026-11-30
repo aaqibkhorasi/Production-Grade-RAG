@@ -179,6 +179,14 @@ describe('ChatView', () => {
     expect(screen.getByText(/2,000 character limit/i)).toBeInTheDocument()
   })
 
+  it('loads with corrupt saved data and says the chats were set aside', async () => {
+    localStorage.setItem('sba-chat:v1', '{not json')
+    render(<App />)
+    expect(screen.getByRole('button', { name: /new chat/i })).toBeInTheDocument()
+    expect(screen.getByText("Some saved chats couldn't be read and were set aside.")).toBeInTheDocument()
+    expect(localStorage.getItem('sba-chat:corrupt')).toBe('{not json')
+  })
+
   it('shows a notice when the chat cannot be saved', async () => {
     mockStream.mockResolvedValue(undefined)
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {

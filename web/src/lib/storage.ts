@@ -50,24 +50,32 @@ function quarantine(raw: string): void {
   }
 }
 
-export function loadConversations(): Conversation[] {
+/**
+ * Loads saved chats. `quarantined` is true when the stored value was
+ * unparseable or wrong-shaped (whether or not the backup copy succeeded).
+ */
+export function loadConversationsWithStatus(): { conversations: Conversation[]; quarantined: boolean } {
   let raw: string | null;
   try {
     raw = localStorage.getItem(STORAGE_KEY);
   } catch {
-    return [];
+    return { conversations: [], quarantined: false };
   }
-  if (raw === null) return [];
+  if (raw === null) return { conversations: [], quarantined: false };
   try {
     const parsed: unknown = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.every(isConversation)) {
-      return [...parsed].sort(newestFirst);
+      return { conversations: [...parsed].sort(newestFirst), quarantined: false };
     }
   } catch {
     // fall through to quarantine
   }
   quarantine(raw);
-  return [];
+  return { conversations: [], quarantined: true };
+}
+
+export function loadConversations(): Conversation[] {
+  return loadConversationsWithStatus().conversations;
 }
 
 export function saveConversations(list: Conversation[]): { evicted: number; saved: boolean } {
