@@ -46,6 +46,37 @@ def test_to_golden_case_skips_without_question(caplog):
     assert ITEM_ID in caplog.text and "SECRET-TEXT" not in caplog.text
 
 
+def test_should_decline_without_expected_output_emits_null():
+    case = export.to_golden_case(_item(expected_output=None, metadata={"category": "should_decline"}))
+    assert case["reference_answer"] is None
+
+
+def test_non_dict_metadata_treated_as_empty():
+    for bad in ("oops", ["x"], 5):
+        assert export.to_golden_case(_item(metadata=bad)) is None  # answerable, no source
+
+
+def test_unknown_category_skipped(caplog):
+    with caplog.at_level(logging.WARNING):
+        assert export.to_golden_case(_item(metadata={"category": "answerble", "expected_source_doc": "d"})) is None
+    assert ITEM_ID in caplog.text
+
+
+def test_non_string_expected_output_skipped():
+    for bad in (123, ["a"], {"a": 1}, "  "):
+        assert export.to_golden_case(_item(expected_output=bad)) is None
+
+
+def test_import_does_not_call_load_dotenv(monkeypatch):
+    import dotenv
+
+    calls = []
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: calls.append(1))
+    spec = importlib.util.spec_from_file_location("export_fresh", export.__file__)
+    spec.loader.exec_module(importlib.util.module_from_spec(spec))
+    assert calls == []
+
+
 def test_to_golden_case_skips_missing_expected_output(caplog):
     with caplog.at_level(logging.WARNING):
         assert export.to_golden_case(_item(expected_output=None)) is None

@@ -17,14 +17,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from dotenv import load_dotenv
 
-load_dotenv()
-
 from pipeline import observability  # noqa: E402
 
 logger = logging.getLogger("export_feedback_cases")
 
 DEFAULT_DATASET = "feedback-candidates"
 DEFAULT_OUT = "eval/candidates.json"
+CATEGORIES = ("answerable", "should_decline")
 
 
 def _question(value) -> str | None:
@@ -36,24 +35,33 @@ def _question(value) -> str | None:
 def to_golden_case(item: dict) -> dict | None:
     """Map a dataset item to a golden case, or None (with a warning, ids only)."""
     item_id = str(item.get("id", ""))
-    metadata = item.get("metadata") or {}
+    metadata = item.get("metadata")
+    if not isinstance(metadata, dict):
+        metadata = {}
     question = _question(item.get("input"))
     if question is None:
         logger.warning("Skipping item %s: no question found in input", item_id)
         return None
-    if not item.get("expected_output"):
+    category = metadata.get("category", "answerable")
+    if category not in CATEGORIES:
+        logger.warning("Skipping item %s: unknown category", item_id)
+        return None
+    expected = item.get("expected_output")
+    if category == "answerable" and not (isinstance(expected, str) and expected.strip()):
         logger.warning("Skipping item %s: missing expected_output", item_id)
         return None
-    category = metadata.get("category", "answerable")
+    answer = expected if isinstance(expected, str) and expected.strip() else None
     source = metadata.get("expected_source_doc")
-    if category == "answerable" and not source:
+    if category == "answerable" and not (isinstance(source, str) and source.strip()):
         logger.warning("Skipping item %s: answerable but no expected_source_doc", item_id)
         return None
+    if not isinstance(source, str):
+        source = None
     return {
         "id": f"fb-{item_id[:8]}",
         "category": category,
         "question": question,
-        "reference_answer": item["expected_output"],
+        "reference_answer": answer,
         "expected_source_doc": source,
     }
 
@@ -63,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dataset", default=DEFAULT_DATASET)
     parser.add_argument("--out", default=DEFAULT_OUT)
     args = parser.parse_args(argv)
+    load_dotenv()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
 
     if Path(args.out).name == "golden_qa.json":
