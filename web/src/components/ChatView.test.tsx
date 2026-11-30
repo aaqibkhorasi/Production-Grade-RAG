@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import { ERROR_MESSAGE, EXAMPLE_QUESTIONS } from '../copy'
-import { fetchMeta, StreamError, streamQuery, type StreamHandlers } from '../lib/api'
+import { fetchMeta, sendFeedback, StreamError, streamQuery, type StreamHandlers } from '../lib/api'
 import { loadConversations } from '../lib/storage'
 
 vi.mock('../lib/api', async (importOriginal) => {
@@ -39,6 +39,7 @@ beforeEach(() => {
   localStorage.clear()
   mockStream.mockReset()
   mockMeta.mockReset()
+  vi.mocked(sendFeedback).mockReset().mockResolvedValue(undefined)
   mockMeta.mockResolvedValue({
     documents: [
       { source_doc: 'sop', title: 'SOP 50 10 8.1', effective_date: '2026-10-01', url: 'u1' },
@@ -269,5 +270,42 @@ describe('ChatView', () => {
     render(<App />)
     await userEvent.type(screen.getByRole('textbox', { name: /message/i }), 'Hi{Enter}')
     expect(await screen.findByText(/couldn't save this chat/i)).toBeInTheDocument()
+  })
+
+  async function answered() {
+    const s = controlledStream()
+    render(<App />)
+    await userEvent.type(screen.getByRole('textbox', { name: /message/i }), 'What is the fee?{Enter}')
+    act(() => {
+      s.handlers.onToken('The fee is 0.55%.')
+      s.handlers.onGrounded(true)
+      s.handlers.onTrace('tr1')
+    })
+    await s.resolve()
+  }
+
+  it('persists and sends feedback; a failed send keeps the selection', async () => {
+    vi.mocked(sendFeedback).mockRejectedValueOnce(new Error('down'))
+    await answered()
+    await userEvent.click(screen.getByRole('button', { name: 'Helpful' }))
+    expect(sendFeedback).toHaveBeenCalledWith('tr1', 1, undefined, undefined)
+    expect(screen.getByRole('button', { name: 'Helpful' })).toHaveAttribute('aria-pressed', 'true')
+    expect(loadConversations()[0].messages[1].feedback).toEqual({ value: 1 })
+  })
+
+  it('Missing detail prefills the composer; program chips re-ask in the same chat', async () => {
+    await answered()
+    await userEvent.click(screen.getByRole('button', { name: 'Not helpful' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Missing detail' }))
+    expect(screen.getByRole('textbox', { name: /message/i })).toHaveValue('What is the fee?')
+    await userEvent.click(screen.getByRole('button', { name: 'Wrong loan program' }))
+    mockStream.mockResolvedValueOnce(undefined)
+    await userEvent.click(screen.getByRole('button', { name: '504' }))
+    expect(mockStream).toHaveBeenLastCalledWith(
+      'What is the fee? (for 504)',
+      expect.any(Array),
+      expect.any(Object),
+      expect.any(AbortSignal),
+    )
   })
 })

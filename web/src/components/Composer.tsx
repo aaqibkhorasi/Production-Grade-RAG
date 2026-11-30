@@ -1,14 +1,25 @@
 import { ArrowUp } from 'lucide-react'
-import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { FOOTER, QUESTION_MAX } from '../copy'
 
-type Props = { onSend(question: string): void; busy: boolean }
+/** `prefill.nonce` changes on every request so the same text can be prefilled twice. */
+type Props = { onSend(question: string): void; busy: boolean; prefill?: { text: string; nonce: number } }
 
-export default function Composer({ onSend, busy }: Props) {
+export default function Composer({ onSend, busy, prefill }: Props) {
   const [value, setValue] = useState('')
   const ref = useRef<HTMLTextAreaElement>(null)
   const atLimit = value.length >= QUESTION_MAX
   const canSend = !busy && value.trim().length > 0
+
+  // Adjust state during render when a new prefill arrives (no effect needed).
+  const [seen, setSeen] = useState(prefill)
+  if (prefill !== seen) {
+    setSeen(prefill)
+    if (prefill) setValue(prefill.text.slice(0, QUESTION_MAX))
+  }
+  useEffect(() => {
+    if (prefill) ref.current?.focus()
+  }, [prefill])
 
   // Grow with the text, up to a cap; then scroll inside the box.
   useLayoutEffect(() => {

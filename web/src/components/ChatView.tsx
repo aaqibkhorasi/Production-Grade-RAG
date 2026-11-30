@@ -1,10 +1,11 @@
 import { AlertCircle, Menu, RotateCw, X } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import AssistantMessage from './AssistantMessage'
 import { useChat } from '../hooks/useChat'
 import type { ConversationsStore } from '../hooks/useConversations'
-import type { Message } from '../lib/types'
+import { sendFeedback } from '../lib/api'
+import type { FeedbackReason, Message } from '../lib/types'
 import Composer from './Composer'
 import EmptyState from './EmptyState'
 import ProgressSteps from './ProgressSteps'
@@ -47,12 +48,19 @@ export default function ChatView({ store, onOpenSidebar }: Props) {
   const { send, retry, inFlight, steps, streaming } = useChat(active.id, store)
   const pending = streaming?.conversationId === active.id ? streaming.message : null
   const messages = active.messages
+  const [prefill, setPrefill] = useState<{ text: string; nonce: number }>()
   const scrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const el = scrollRef.current
     if (el) el.scrollTop = el.scrollHeight
   }, [messages.length, pending?.content, steps.length])
+
+  function submitFeedback(m: Message, value: 1 | -1, reason?: FeedbackReason, comment?: string) {
+    store.updateMessage(active.id, m.id, { feedback: reason ? { value, reason } : { value } })
+    if (!m.traceId) return
+    sendFeedback(m.traceId, value, reason, comment).catch((e: unknown) => console.error('Feedback failed', e))
+  }
 
   const empty = messages.length === 0 && !pending
 
@@ -92,6 +100,8 @@ export default function ChatView({ store, onOpenSidebar }: Props) {
                   message={m}
                   question={messages[i - 1]?.role === 'user' ? messages[i - 1].content : undefined}
                   onReask={(q) => void send(q)}
+                  onPrefill={(text) => setPrefill({ text, nonce: Date.now() })}
+                  onFeedback={(value, reason, comment) => submitFeedback(m, value, reason, comment)}
                 />
               ),
             )}
@@ -112,7 +122,7 @@ export default function ChatView({ store, onOpenSidebar }: Props) {
           </button>
         </div>
       )}
-      <Composer onSend={(q) => void send(q)} busy={inFlight} />
+      <Composer onSend={(q) => void send(q)} busy={inFlight} prefill={prefill} />
     </main>
   )
 }

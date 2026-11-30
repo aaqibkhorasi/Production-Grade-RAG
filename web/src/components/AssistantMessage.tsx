@@ -1,17 +1,20 @@
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
-import type { Citation, Confidence, Feedback, Message } from '../lib/types'
+import type { Citation, Confidence, FeedbackReason, Message } from '../lib/types'
 import ConfidenceBadge from './ConfidenceBadge'
 import DeclineCard from './DeclineCard'
+import FeedbackBar from './FeedbackBar'
 import SourceCard from './SourceCard'
 
 type Props = {
   message: Message
   /** The user question this message answers; decline suggestions skip it. */
   question?: string
-  /** Task 11 wires feedback buttons to this; unused for now. */
-  onFeedback?: (feedback: Feedback) => void
+  /** Called when the user rates the answer. */
+  onFeedback?: (value: 1 | -1, reason?: FeedbackReason, comment?: string) => void
+  /** Puts text into the composer without sending it. */
+  onPrefill?: (text: string) => void
   /** Sends a new question, e.g. a decline suggestion. */
   onReask?: (question: string) => void
 }
@@ -60,7 +63,7 @@ function CopyButton({ text }: { text: string }) {
 }
 
 /** A finished assistant message: a decline card, or the answer with its confidence and sources. */
-export default function AssistantMessage({ message, question, onReask }: Props) {
+export default function AssistantMessage({ message, question, onFeedback, onPrefill, onReask }: Props) {
   if (message.grounded === false) return <DeclineCard question={question} onReask={onReask} />
 
   const content = typeof message.content === 'string' ? message.content : ''
@@ -83,8 +86,17 @@ export default function AssistantMessage({ message, question, onReask }: Props) 
           </div>
         </section>
       )}
-      <div className="-ml-1.5 flex items-center gap-1">
+      <div className="-ml-1.5 flex flex-wrap items-center gap-1">
         <CopyButton text={content} />
+        {onFeedback && (
+          <FeedbackBar
+            message={message}
+            originalQuestion={question}
+            onSubmit={onFeedback}
+            onReask={(q) => onReask?.(q)}
+            onPrefill={(q) => onPrefill?.(q)}
+          />
+        )}
       </div>
     </div>
   )
