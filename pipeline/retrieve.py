@@ -70,6 +70,7 @@ def retrieve(state: QueryState, collection=None) -> QueryState:
 
     retrieved: list[Citation] = []
     top_rerank_score = 0.0
+    kept_scores: list[float] = []
     if candidate_ids:
         fetched = collection.get(ids=candidate_ids, include=["documents", "metadatas"])
         candidates = [
@@ -104,6 +105,8 @@ def retrieve(state: QueryState, collection=None) -> QueryState:
                 for c in top_candidates
                 if c["metadata"]["source_doc"] == primary_source or c["score"] >= tie_floor
             ]
+        # reranked is score-descending and filtering preserves order.
+        kept_scores = [c["score"] for c in top_candidates]
         retrieved = [
             Citation(
                 source_doc=c["metadata"]["source_doc"],
@@ -128,4 +131,9 @@ def retrieve(state: QueryState, collection=None) -> QueryState:
         top_rerank_score,
         duration_ms,
     )
-    return {**state, "retrieved_chunks": retrieved, "top_rerank_score": top_rerank_score}
+    return {
+        **state,
+        "retrieved_chunks": retrieved,
+        "top_rerank_score": top_rerank_score,
+        "kept_scores": kept_scores,
+    }
