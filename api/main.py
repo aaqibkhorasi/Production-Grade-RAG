@@ -1,9 +1,11 @@
 import json
 import logging
 import re
+from pathlib import Path
 
 from fastapi import FastAPI, Response
 from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from api.schemas import (
     CitationResponse,
@@ -140,3 +142,17 @@ def meta() -> dict:
             for e in CORPUS_MANIFEST
         ]
     }
+
+
+WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
+
+
+def _mount_web(target: FastAPI, dist: Path) -> None:
+    # Mounted last so every API route above takes precedence over the catch-all.
+    if dist.is_dir():
+        target.mount("/", StaticFiles(directory=dist, html=True), name="web")
+    else:
+        logger.info("web/dist not found; serving the API only")
+
+
+_mount_web(app, WEB_DIST)
