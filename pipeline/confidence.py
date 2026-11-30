@@ -6,8 +6,10 @@ from pipeline.state import QueryState
 # The runner-up must score at or below this fraction of the top passage for the
 # top one to count as clearly best.
 FLATNESS_RATIO = 0.95
+# Off: the golden-set check (docs/evaluation.md, "Confidence labels") found the
+# check-sources tier did not hold enough extra weak answers to justify it.
 # Read at call time so evals can flip it to collapse to a single "verified" tier.
-THREE_TIERS_ENABLED: bool = True
+THREE_TIERS_ENABLED: bool = False
 
 Tier = Literal["strong", "check_sources", "verified", "not_covered"]
 

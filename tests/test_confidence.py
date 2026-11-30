@@ -4,6 +4,13 @@ from pipeline import confidence
 from pipeline.confidence import assess
 
 
+@pytest.fixture(autouse=True)
+def _three_tiers(monkeypatch):
+    # The shipped default is two tiers (see docs/evaluation.md); these tests
+    # cover the three-tier logic, which stays in the code behind the flag.
+    monkeypatch.setattr(confidence, "THREE_TIERS_ENABLED", True)
+
+
 def _cite(doc):
     return {"source_doc": doc, "effective_date": "", "program": "", "chunk_text": "", "heading_path": ""}
 
