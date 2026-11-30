@@ -50,3 +50,14 @@ def test_real_app_health_responds_without_dist():
     with patch("api.main.get_chroma_collection") as coll:
         coll.return_value.count.return_value = 3
         assert client.get("/health").status_code == 200
+
+
+def test_real_app_mounts_web_last_so_api_routes_win():
+    if not main.WEB_DIST.is_dir():
+        # The mount is conditional on a built web/dist; build it to exercise this.
+        import pytest
+
+        pytest.skip("web/dist not built")
+    assert main.app.routes[-1].name == "web"
+    client = TestClient(main.app)
+    assert client.get("/openapi.json").status_code == 200

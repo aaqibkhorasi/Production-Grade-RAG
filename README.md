@@ -24,7 +24,7 @@ The corpus is three real SBA source documents, fetched from their official URLs 
 
 ## What it looks like
 
-<img src="docs/diagrams/ui-screenshot.png" alt="The assistant answering a question about equity injection, with its sources expanded" width="620">
+<img src="docs/diagrams/ui-screenshot.png" alt="The chat UI answering a question about equity injection, with its sources expanded" width="620">
 
 A real answer from the running system. Every claim traces to a source panel, and expanding one shows the heading path it came from — `Section B > Chapter 2: 7(a) Small & SBA Express > Credit Standards > Underwriting` — followed by the regulation text verbatim. That path is carried in the chunk itself, which is what lets both the retriever and the reader locate a claim inside an 900,000-character document.
 
@@ -70,7 +70,7 @@ question ─▶ retrieve ─▶ grounding_gate ─▶ generate ─▶ grounding_
 | Ingestion | `ingestion/` | Download, parse, chunk, embed, upsert to Chroma |
 | Pipeline | `pipeline/` | The LangGraph nodes and retrieval logic |
 | API | `api/` | FastAPI service with Pydantic request/response schemas |
-| UI | `ui/` | Streamlit app — a pure HTTP client, no pipeline logic |
+| UI | `web/` | React app (Vite) — a pure HTTP client, no pipeline logic; FastAPI serves its build at `/` |
 | Config | `config/` | Prompts in version-controlled YAML, provider settings |
 | Tests | `tests/` | Unit and contract tests, fully mocked (no network) |
 | Eval | `eval/` | DeepEval golden set suite |
@@ -161,17 +161,20 @@ Ingestion fails loudly if a source extracts far less text than expected, rather 
 
 ### 4. Run
 
-Two terminals, with the virtualenv active in both:
+One process, with the virtualenv active. Build the web app once, then start the API, which serves it:
 
 ```bash
-uvicorn api.main:app --reload       # API on http://localhost:8000
+npm --prefix web ci && npm --prefix web run build
+uvicorn api.main:app --reload       # app + API on http://localhost:8000
 ```
+
+Open <http://localhost:8000> and ask something like *"What is the SBA upfront guaranty fee for a $5 million 7(a) loan?"*
+
+For UI development, run the Vite dev server alongside the API for hot reload:
 
 ```bash
-streamlit run ui/app.py             # UI on http://localhost:8501
+npm --prefix web run dev
 ```
-
-Open <http://localhost:8501> and ask something like *"What is the SBA upfront guaranty fee for a $5 million 7(a) loan?"*
 
 ### Or with Docker
 
@@ -180,15 +183,18 @@ cp .env.example .env    # edit it as above first
 docker compose up --build
 ```
 
-Same ports. `chroma_db/` and `data/` are bind-mounted, so an index you built on the host is reused — if you have not built one yet, call `POST /ingest` once the API is up.
+One `app` service on <http://localhost:8000>, built from a multi-stage `Dockerfile` that compiles the web app and serves it from FastAPI. `chroma_db/` and `data/` are bind-mounted, so an index you built on the host is reused — if you have not built one yet, call `POST /ingest` once the API is up.
 
 ## API
 
 | Endpoint | Method | Purpose |
 | --- | --- | --- |
-| `/query` | POST | Ask a question, get answer + citations + grounded flag |
-| `/query/stream` | POST | Same, delivered as Server-Sent Events |
+| `/query` | POST | Ask a question, get answer + citations + grounded flag + confidence + `trace_id` |
+| `/query/stream` | POST | Same, delivered as Server-Sent Events (`progress`, `citations`, `token`, `grounded`, `confidence`, `trace`, `done`) |
 | `/ingest` | POST | Rebuild the index from `data/raw/` |
+| `/health` | GET | Liveness plus whether the index is loaded |
+| `/meta` | GET | Corpus sources and app metadata shown in the UI |
+| `/feedback` | POST | Record a thumbs up/down on an answer |
 
 ```bash
 curl -X POST http://localhost:8000/query \
