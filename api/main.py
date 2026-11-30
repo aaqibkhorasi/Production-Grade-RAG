@@ -1,11 +1,13 @@
 import json
 import logging
 import re
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Response
+from fastapi import BackgroundTasks, FastAPI, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
 
 from api.schemas import (
     CitationResponse,
@@ -19,13 +21,22 @@ from ingestion.embed import get_chroma_collection
 from ingestion.manifest import CORPUS_MANIFEST, entry_for
 from ingestion.orchestrator import run_ingestion
 from pipeline.confidence import assess
+from pipeline.observability import record_query, score_feedback, start_trace
+from pipeline.pii import masking_mode
 from pipeline.runner import QueryRun, execute, new_trace_id
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Ask My Docs - SBA RAG")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Fail fast on a masking misconfiguration instead of on the first trace.
+    masking_mode()
+    yield
+
+
+app = FastAPI(title="Ask My Docs - SBA RAG", lifespan=lifespan)
 
 
 MAX_HISTORY_MESSAGES = 6
@@ -64,10 +75,19 @@ def _new_run(request: QueryRequest) -> QueryRun:
 
 
 @app.post("/query", response_model=QueryResponse)
-def query(request: QueryRequest) -> QueryResponse:
+def query(request: QueryRequest, background: BackgroundTasks) -> QueryResponse:
     run = _new_run(request)
-    for _node in execute(run):
-        pass
+    handle = start_trace(run.trace_id)
+    try:
+        for _node in execute(run, handle):
+            pass
+    except BaseException:
+        # No response will be sent, so nothing would run a background task;
+        # end the root span now so the tracing SDK does not leak it.
+        record_query(run, handle)
+        raise
+    # Masking can take seconds: run it after the response has been returned.
+    background.add_task(record_query, run, handle)
     result = run.state
     return QueryResponse(
         answer=result["answer"],
@@ -81,15 +101,22 @@ def query(request: QueryRequest) -> QueryResponse:
 @app.post("/query/stream")
 def query_stream(request: QueryRequest) -> StreamingResponse:
     run = _new_run(request)
+    handle = start_trace(run.trace_id)
 
     def event_source():
         # Correctness-first: run the full graph (retrieve -> grounding_gate ->
         # generate -> grounding_check) before showing any answer text. The
         # answer is only ever "streamed" after it has already been verified --
         # this endpoint never shows text the grounding check hasn't approved.
-        for node in execute(run):
-            yield _sse("progress", {"step": node})
-        result = run.state
+        try:
+            for node in execute(run, handle):
+                yield _sse("progress", {"step": node})
+            result = run.state
+        except BaseException:
+            # A failed or abandoned stream skips the response's background
+            # task, so end the root span here.
+            record_query(run, handle)
+            raise
 
         citations = [_citation_response(c).model_dump() for c in result["citations"]]
         yield _sse("citations", {"citations": citations})
@@ -102,13 +129,19 @@ def query_stream(request: QueryRequest) -> StreamingResponse:
         yield _sse("trace", {"trace_id": run.trace_id})
         yield _sse("done", {})
 
-    return StreamingResponse(event_source(), media_type="text/event-stream")
+    # record_query (PII masking) runs after the final `done` event is sent.
+    return StreamingResponse(
+        event_source(),
+        media_type="text/event-stream",
+        background=BackgroundTask(record_query, run, handle),
+    )
 
 
 @app.post("/feedback", status_code=204)
-def feedback(request: FeedbackRequest) -> Response:
+def feedback(request: FeedbackRequest, background: BackgroundTasks) -> Response:
     # Never log the comment: it is free text from the user.
     logger.info("feedback trace_id=%s value=%s reason=%s", request.trace_id, request.value, request.reason)
+    background.add_task(score_feedback, request.trace_id, request.value, request.reason, request.comment)
     return Response(status_code=204)
 
 
