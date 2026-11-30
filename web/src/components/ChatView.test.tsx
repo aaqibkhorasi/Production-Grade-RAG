@@ -1,0 +1,191 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '../App'
+import { ERROR_MESSAGE, EXAMPLE_QUESTIONS } from '../copy'
+import { fetchMeta, StreamError, streamQuery, type StreamHandlers } from '../lib/api'
+import { loadConversations } from '../lib/storage'
+
+vi.mock('../lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/api')>()
+  return { ...actual, streamQuery: vi.fn(), fetchMeta: vi.fn(), sendFeedback: vi.fn() }
+})
+
+const mockStream = vi.mocked(streamQuery)
+const mockMeta = vi.mocked(fetchMeta)
+
+/** A streamQuery mock the test drives step by step. */
+function controlledStream() {
+  let handlers!: StreamHandlers
+  let resolve!: () => void
+  let reject!: (e: unknown) => void
+  mockStream.mockImplementationOnce((_q, _h, h) => {
+    handlers = h
+    return new Promise<void>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+  })
+  return {
+    get handlers() {
+      return handlers
+    },
+    resolve: () => act(async () => resolve()),
+    reject: (e: unknown) => act(async () => reject(e)),
+  }
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  mockStream.mockReset()
+  mockMeta.mockReset()
+  mockMeta.mockResolvedValue({
+    documents: [
+      { source_doc: 'sop', title: 'SOP 50 10 8.1', effective_date: '2026-10-01', url: 'u1' },
+      { source_doc: 'cfr', title: '13 CFR Part 121', effective_date: '2026-01-01', url: 'u2' },
+    ],
+  })
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('ChatView', () => {
+  it('shows example questions on an empty chat and sends one when clicked', async () => {
+    mockStream.mockResolvedValueOnce(undefined)
+    render(<App />)
+    expect(
+      await screen.findByText(
+        'Answers from 2 SBA documents: SOP 50 10 8.1 (effective 2026-10-01), 13 CFR Part 121 (effective 2026-01-01)',
+      ),
+    ).toBeInTheDocument()
+    for (const q of EXAMPLE_QUESTIONS) {
+      expect(screen.getByRole('button', { name: q })).toBeInTheDocument()
+    }
+    await userEvent.click(screen.getByRole('button', { name: EXAMPLE_QUESTIONS[0] }))
+    expect(mockStream).toHaveBeenCalledWith(EXAMPLE_QUESTIONS[0], [], expect.any(Object), expect.any(AbortSignal))
+  })
+
+  it('omits the scope line when /meta fails but still shows examples', async () => {
+    mockMeta.mockReset()
+    mockMeta.mockRejectedValueOnce(new Error('down'))
+    render(<App />)
+    await waitFor(() => expect(mockMeta).toHaveBeenCalled())
+    expect(screen.queryByText(/Answers from/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: EXAMPLE_QUESTIONS[1] })).toBeInTheDocument()
+  })
+
+  it('shows progress labels while a request is in flight', async () => {
+    const s = controlledStream()
+    render(<App />)
+    await userEvent.type(screen.getByRole('textbox', { name: /message/i }), 'What is the fee?{Enter}')
+    act(() => s.handlers.onProgress('retrieve'))
+    expect(screen.getByText('Searching the documents')).toBeInTheDocument()
+    expect(screen.queryByText('Drafting an answer')).not.toBeInTheDocument()
+    act(() => {
+      s.handlers.onProgress('grounding_gate')
+      s.handlers.onProgress('generate')
+    })
+    expect(screen.getByText('Searching the documents')).toBeInTheDocument()
+    expect(screen.getByText('Drafting an answer')).toBeInTheDocument()
+    expect(screen.queryByText(/grounding_gate/)).not.toBeInTheDocument()
+    act(() => {
+      s.handlers.onProgress('grounding_check')
+      s.handlers.onToken('The fee is ')
+      s.handlers.onToken('**0.55%**.')
+      s.handlers.onGrounded(true)
+      s.handlers.onTrace('abc123')
+    })
+    await s.resolve()
+    expect(screen.queryByText('Verifying against sources')).not.toBeInTheDocument()
+    expect(screen.getByText('0.55%').tagName).toBe('STRONG')
+    const saved = loadConversations()[0].messages
+    expect(saved[1]).toMatchObject({ role: 'assistant', content: 'The fee is **0.55%**.', grounded: true, traceId: 'abc123' })
+  })
+
+  it('keeps the user question and shows an error with Retry when the stream fails', async () => {
+    const s = controlledStream()
+    render(<App />)
+    await userEvent.type(screen.getByRole('textbox', { name: /message/i }), 'What is the fee?{Enter}')
+    act(() => s.handlers.onToken('partial answ'))
+    await s.reject(new StreamError('boom'))
+    const log = screen.getByRole('log')
+    expect(within(log).getByText('What is the fee?')).toBeInTheDocument()
+    expect(within(log).getByText(ERROR_MESSAGE)).toBeInTheDocument()
+    expect(within(log).queryByText(/partial answ/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument()
+    const saved = loadConversations()[0].messages
+    expect(saved).toHaveLength(2)
+    expect(saved[1]).toMatchObject({ role: 'assistant', content: ERROR_MESSAGE, error: true })
+  })
+
+  it('Retry re-sends the same question', async () => {
+    render(<App />)
+    const box = screen.getByRole('textbox', { name: /message/i })
+    // A successful first turn, so history is non-empty.
+    mockStream.mockImplementationOnce(async (_q, _h, h) => {
+      h.onToken('Ten percent.')
+    })
+    await userEvent.type(box, 'First question{Enter}')
+    await screen.findByText('Ten percent.')
+
+    const failing = controlledStream()
+    await userEvent.type(box, 'Second question{Enter}')
+    await failing.reject(new StreamError('boom'))
+
+    const retry = controlledStream()
+    await userEvent.click(screen.getByRole('button', { name: /retry/i }))
+    expect(screen.queryByText(ERROR_MESSAGE)).not.toBeInTheDocument()
+    expect(screen.getByText('Second question')).toBeInTheDocument()
+    const [question, history] = mockStream.mock.calls.at(-1)!
+    expect(question).toBe('Second question')
+    expect(history).toEqual([
+      { role: 'human', content: 'First question' },
+      { role: 'ai', content: 'Ten percent.' },
+    ])
+    act(() => retry.handlers.onToken('Now it works.'))
+    await retry.resolve()
+    expect(screen.getByText('Now it works.')).toBeInTheDocument()
+    const saved = loadConversations()[0].messages
+    expect(saved.map((m) => m.content)).toEqual([
+      'First question',
+      'Ten percent.',
+      'Second question',
+      'Now it works.',
+    ])
+  })
+
+  it('New chat creates a conversation titled from its first question', async () => {
+    mockStream.mockResolvedValue(undefined)
+    render(<App />)
+    const sidebar = screen.getByRole('navigation', { name: /chats/i })
+    await userEvent.type(screen.getByRole('textbox', { name: /message/i }), 'How are fees set?{Enter}')
+    expect(await within(sidebar).findByText('How are fees set?')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /new chat/i }))
+    expect(screen.getByRole('button', { name: EXAMPLE_QUESTIONS[0] })).toBeInTheDocument()
+    await userEvent.type(screen.getByRole('textbox', { name: /message/i }), 'What is affiliation?{Enter}')
+    expect(await within(sidebar).findByText('What is affiliation?')).toBeInTheDocument()
+    expect(loadConversations().map((c) => c.title).sort()).toEqual(['How are fees set?', 'What is affiliation?'])
+  })
+
+  it('composer blocks input over 2000 characters', async () => {
+    render(<App />)
+    const box = screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: 'a'.repeat(2100) } })
+    expect(box.value).toHaveLength(2000)
+    expect(screen.getByText(/2,000 character limit/i)).toBeInTheDocument()
+  })
+
+  it('shows a notice when the chat cannot be saved', async () => {
+    mockStream.mockResolvedValue(undefined)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    render(<App />)
+    await userEvent.type(screen.getByRole('textbox', { name: /message/i }), 'Hi{Enter}')
+    expect(await screen.findByText(/couldn't save this chat/i)).toBeInTheDocument()
+  })
+})
