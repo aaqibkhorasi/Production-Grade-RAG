@@ -296,3 +296,28 @@ def test_retrieve_citation_heading_path_defaults_to_empty_for_old_index():
         result = retrieve({"question": "q"}, collection=fake_collection)
 
     assert result["retrieved_chunks"][0]["heading_path"] == ""
+
+
+def test_retrieve_records_kept_scores_descending():
+    collection, ids = _collection_with(
+        ["a", "b", "c"],
+        ["notice.pdf", "notice.pdf", "notice.pdf"],
+    )
+
+    result = _retrieve_with(collection, ids, [0.93, 0.90, 0.86])
+
+    assert result["kept_scores"] == [0.93, 0.90, 0.86]
+    assert result["kept_scores"] == sorted(result["kept_scores"], reverse=True)
+
+
+def test_retrieve_kept_scores_empty_when_nothing_found():
+    fake_collection = Mock()
+    fake_collection.query.return_value = {"ids": [[]]}
+    fake_embedder = Mock()
+    fake_embedder.embed_query.return_value = [0.1]
+    with (
+        patch("pipeline.retrieve.get_embedding_model", return_value=fake_embedder),
+        patch("pipeline.retrieve.rank_by_bm25", return_value=[]),
+    ):
+        result = retrieve({"question": "q"}, collection=fake_collection)
+    assert result["kept_scores"] == []
