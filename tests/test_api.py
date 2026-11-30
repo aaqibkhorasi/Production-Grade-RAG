@@ -1,8 +1,11 @@
 import json
 from unittest.mock import patch
 
+import pytest
+
 from fastapi.testclient import TestClient
 
+from api import main as main_module
 from api.main import app
 
 client = TestClient(app)
@@ -14,7 +17,7 @@ def _stub_execute(result, nodes=NODES):
     """Stand-in for api.main.execute: sets run.state, yields node names. No network."""
     runs = []
 
-    def fake(run):
+    def fake(run, handle=None):
         runs.append(run)
         for node in nodes:
             yield node
@@ -326,3 +329,102 @@ def test_feedback_never_logs_comment(caplog):
     client.post("/feedback", json=body)
     assert "SECRET-COMMENT-TEXT" not in caplog.text
     assert f"trace_id={'b' * 32}" in caplog.text
+
+
+# --- tracing / feedback wiring -------------------------------------------------
+
+
+def _trace_calls(monkeypatch):
+    """Patch start_trace/record_query in api.main; return the recorded events list."""
+    events = []
+    handle = object()
+    monkeypatch.setattr("api.main.start_trace", lambda trace_id: handle)
+    monkeypatch.setattr("api.main.record_query", lambda run, h: events.append(("record", run, h)))
+    return events, handle
+
+
+def test_query_schedules_record_query_after_response(monkeypatch):
+    events, handle = _trace_calls(monkeypatch)
+    stub = _stub_execute(_ok_result())
+    seen_before = []
+
+    def fake(run, h=None):
+        seen_before.append(len(events))
+        yield from stub(run, h)
+
+    with patch("api.main.execute", side_effect=fake):
+        response = client.post("/query", json={"question": "q"})
+    assert response.status_code == 200
+    assert len(events) == 1
+    assert events[0][1] is stub.runs[0] and events[0][2] is handle
+    assert seen_before == [0]
+
+
+def test_query_records_trace_even_when_execute_raises(monkeypatch):
+    events, _ = _trace_calls(monkeypatch)
+
+    def boom(run, h=None):
+        raise RuntimeError("graph failed")
+        yield  # pragma: no cover
+
+    with patch("api.main.execute", side_effect=boom):
+        with pytest.raises(RuntimeError):
+            client.post("/query", json={"question": "q"})
+    assert len(events) == 1
+
+
+def test_stream_runs_record_query_after_done_event(monkeypatch):
+    events, handle = _trace_calls(monkeypatch)
+    real_sse = main_module._sse
+
+    def logging_sse(event, data):
+        events.append(("sse", event))
+        return real_sse(event, data)
+
+    monkeypatch.setattr("api.main._sse", logging_sse)
+    with patch("api.main.execute", side_effect=_stub_execute(_ok_result())):
+        response = client.post("/query/stream", json={"question": "q"})
+    assert "event: done" in response.text
+    kinds = [e[0] if e[0] == "record" else e[1] for e in events]
+    assert kinds[-2:] == ["done", "record"]
+    assert kinds.count("record") == 1
+    assert events[-1][2] is handle
+
+
+def test_stream_records_trace_even_when_execute_raises(monkeypatch):
+    events, _ = _trace_calls(monkeypatch)
+
+    def boom(run, h=None):
+        raise RuntimeError("graph failed")
+        yield  # pragma: no cover
+
+    with patch("api.main.execute", side_effect=boom):
+        try:
+            with client.stream("POST", "/query/stream", json={"question": "q"}) as response:
+                "".join(response.iter_text())
+        except RuntimeError:
+            pass
+    assert len(events) == 1
+
+
+def test_feedback_schedules_score_feedback(monkeypatch):
+    calls = []
+    monkeypatch.setattr("api.main.score_feedback", lambda *a: calls.append(a))
+    body = {"trace_id": "c" * 32, "value": -1, "reason": "wrong_program", "comment": "hi"}
+    assert client.post("/feedback", json=body).status_code == 204
+    assert calls == [("c" * 32, -1, "wrong_program", "hi")]
+
+
+def test_app_refuses_to_start_with_masking_off_outside_ci(monkeypatch):
+    monkeypatch.setenv("PII_MASKING", "off")
+    monkeypatch.delenv("LANGFUSE_TRACING_ENVIRONMENT", raising=False)
+    with pytest.raises(RuntimeError):
+        with TestClient(app):
+            pass
+
+
+def test_app_starts_with_masking_off_in_ci(monkeypatch):
+    monkeypatch.setenv("PII_MASKING", "off")
+    monkeypatch.setenv("LANGFUSE_TRACING_ENVIRONMENT", "ci")
+    with TestClient(app):
+        pass

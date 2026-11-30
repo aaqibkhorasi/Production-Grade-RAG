@@ -223,6 +223,24 @@ Interactive docs are at <http://localhost:8000/docs>.
 
 **On `/query/stream`:** it is a progressive *replay*, not live token generation. The full graph — including the grounding check — completes server-side before the first token is sent. This is deliberate: it means the endpoint can never show text that the grounding check has not already approved. You trade first-token latency for the guarantee that nothing unverified ever reaches the screen.
 
+## Observability & privacy
+
+Every query can be traced in [Langfuse](https://langfuse.com): one trace per question, with a span for each pipeline step (retrieve, grounding gate, generate, grounding check), timings, token usage per model call, and a little metadata (grounded or not, confidence tier, rerank scores, source documents, git SHA). Thumbs-up/down feedback from the chat UI lands on the same trace as a score, with its reason. Tracing is off unless `LANGFUSE_PUBLIC_KEY` is set, and it happens after the response is sent, so it never slows an answer down.
+
+**What is masked, and how.** Questions, answers and feedback comments are free text, so they are masked before they leave the process: first by a Bedrock Guardrail that detects personal data (names, EINs, account numbers and so on), then by a regex pass that catches what it missed. If the Guardrail can't be reached the text is replaced with `[redaction unavailable]` rather than sent as-is, so the failure mode is losing a trace's text, not leaking it. Retrieved chunk text is never sent.
+
+**There is no safety net behind this.** The free Langfuse tier has no automatic data deletion, so masking is the control. It is good, not perfect, which is why the About dialog asks users not to type personal details.
+
+| Variable | Purpose |
+|---|---|
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Enable tracing. Leave unset to disable it. |
+| `LANGFUSE_HOST` | Langfuse endpoint (cloud region or self-hosted URL). |
+| `LANGFUSE_TRACING_ENVIRONMENT` | Label for the environment; `ci` is the only value that allows masking to be off. |
+| `PII_GUARDRAIL_ID`, `PII_GUARDRAIL_VERSION` | The Bedrock Guardrail used for masking. |
+| `PII_MASKING` | Set to `off` to skip masking. The API refuses to start with it off unless `LANGFUSE_TRACING_ENVIRONMENT=ci`. |
+
+If you set up your virtualenv before tracing was added, run `pip install -U -r requirements.txt` so the OpenTelemetry packages move to the versions Langfuse needs.
+
 ## Testing
 
 ```bash
