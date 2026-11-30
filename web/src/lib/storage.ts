@@ -40,7 +40,8 @@ function quarantine(raw: string): void {
   try {
     localStorage.setItem(CORRUPT_KEY, raw);
   } catch {
-    // Nothing more we can do; still drop the bad store below.
+    // Backup failed: leave the original in place rather than discard it.
+    return;
   }
   try {
     localStorage.removeItem(STORAGE_KEY);
@@ -69,13 +70,13 @@ export function loadConversations(): Conversation[] {
   return [];
 }
 
-export function saveConversations(list: Conversation[]): { evicted: number } {
+export function saveConversations(list: Conversation[]): { evicted: number; saved: boolean } {
   const sorted = [...list].sort(newestFirst);
   let kept = sorted.slice(0, MAX_CONVERSATIONS);
   let evicted = sorted.length - kept.length;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(kept));
-    return { evicted };
+    return { evicted, saved: true };
   } catch {
     // Quota (or storage unavailable): drop the oldest once and retry once.
   }
@@ -84,9 +85,10 @@ export function saveConversations(list: Conversation[]): { evicted: number } {
     evicted += 1;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(kept));
+      return { evicted, saved: true };
     } catch {
-      // Give up quietly; the in-memory state remains authoritative.
+      // fall through
     }
   }
-  return { evicted };
+  return { evicted: 0, saved: false };
 }
