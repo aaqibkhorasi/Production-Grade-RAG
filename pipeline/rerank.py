@@ -47,8 +47,8 @@ def rerank(question: str, candidates: list[dict], top_k: int, client=None) -> li
 
     duration_ms = (time.perf_counter() - start) * 1000
     logger.info(
-        "rerank: question=%r candidates=%d returned=%d duration_ms=%.1f",
-        question,
+        "rerank: question_chars=%d candidates=%d returned=%d duration_ms=%.1f",
+        len(question),
         len(candidates),
         len(ranked),
         duration_ms,
