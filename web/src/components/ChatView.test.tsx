@@ -289,6 +289,7 @@ describe('ChatView', () => {
     await answered()
     await userEvent.click(screen.getByRole('button', { name: 'Helpful' }))
     expect(sendFeedback).toHaveBeenCalledWith('tr1', 1, undefined, undefined)
+    await waitFor(() => expect(console.error).toHaveBeenCalled())
     expect(screen.getByRole('button', { name: 'Helpful' })).toHaveAttribute('aria-pressed', 'true')
     expect(loadConversations()[0].messages[1].feedback).toEqual({ value: 1 })
   })
