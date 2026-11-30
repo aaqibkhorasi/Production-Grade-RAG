@@ -4,6 +4,8 @@ Four numbers describe an answer's quality here. One of them fails the build; thr
 
 The golden set is `eval/golden_qa.json`: 22 hand-written cases, 18 answerable and 4 that must be declined. Each answerable case carries the question, a reference answer, and the source document the answer should cite.
 
+The set can grow from real use. Thumbs-down feedback is scored in Langfuse; the owner reviews those traces, adds the useful ones to a `feedback-candidates` dataset with a hand-written expected answer, and `scripts/export_feedback_cases.py` turns them into candidates in the same format. Nothing is added to the golden set automatically: a person reads each candidate and merges it by hand, so the reference answers stay human-written.
+
 ## `grounded` — the one that gates the build
 
 This is not a DeepEval metric. It is a boolean the pipeline produces, and it is the only signal that can fail CI. Two independent checks must pass.
