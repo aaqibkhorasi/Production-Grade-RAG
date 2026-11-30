@@ -356,3 +356,21 @@ def record_eval_case(case_id: str, trace_id: str, run_name: str, scores: dict[st
                 _log_failure("eval score", exc)
     except Exception as exc:
         _log_failure("record_eval_case", exc)
+
+
+# --- reading a dataset back ----------------------------------------------------
+
+
+def list_dataset_items(name: str) -> list[dict] | None:
+    """All items of a dataset as plain dicts, or None when Langfuse is not configured.
+
+    `get_dataset` pages through the items itself. Errors propagate: the
+    caller is a manual script that should say what went wrong."""
+    client = _get_client()
+    if client is None:
+        return None
+    dataset = client.get_dataset(name)
+    return [
+        {"id": i.id, "input": i.input, "expected_output": i.expected_output, "metadata": i.metadata}
+        for i in dataset.items
+    ]

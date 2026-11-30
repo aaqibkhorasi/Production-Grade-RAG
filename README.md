@@ -276,6 +276,15 @@ Contextual Relevancy improved sharply, Contextual Precision is effectively solve
 
 **The judge is pinned to `temperature=0`.** DeepEval sends `inferenceConfig={**generation_kwargs}` and defaults that to `{}`, so left alone the grader samples at the model's default temperature and its own noise gets attributed to the code under test. Pinned, two consecutive runs score **17 of 18 cases identically** — which is what makes the movements above readable as results rather than as sampling.
 
+### Turning feedback into test cases
+
+A 👎 on an answer is a lead for a new golden case, not a case itself. The loop is manual on purpose:
+
+1. In Langfuse, filter traces by a low `user_feedback` score and read the ones worth keeping.
+2. Add each useful trace to a dataset named `feedback-candidates`, and write the expected answer yourself. Set the item metadata `expected_source_doc` (the document the answer should cite) and `category` (`answerable` or `should_decline`; it defaults to `answerable`).
+3. Run `python scripts/export_feedback_cases.py`. It writes `eval/candidates.json` in the `golden_qa.json` format and skips, with a warning naming only the item id, any item missing a question, an expected answer, or (for answerable cases) a source document. It exits non-zero if Langfuse isn't configured.
+4. Review the candidates and merge the good ones into `eval/golden_qa.json` by hand. The script never writes that file.
+
 ## CI
 
 `.github/workflows/ci.yml` runs two jobs on every push and PR to `main`:
