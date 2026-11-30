@@ -4,7 +4,7 @@ from pathlib import Path
 import yaml
 
 from config.settings import get_chat_model
-from pipeline.generate import _format_context
+from pipeline.generate import _format_context, with_llm_usage
 from pipeline.state import QueryState
 
 _PROMPTS_PATH = Path(__file__).resolve().parent.parent / "config" / "prompts.yaml"
@@ -49,6 +49,7 @@ def grounding_check(state: QueryState, chat_model=None) -> QueryState:
     model = chat_model if chat_model is not None else get_chat_model()
 
     grounded = False
+    response = None
     try:
         response = model.invoke([("system", prompt["system"]), ("human", human)])
         verdict = (response.content or "").strip().upper()
@@ -56,9 +57,13 @@ def grounding_check(state: QueryState, chat_model=None) -> QueryState:
     except Exception:
         logger.exception("grounding_check: model call failed, defaulting to not grounded (fail-closed)")
 
+    # The judge was called (even if it failed), so record the call; counts are
+    # None when the response carried no usage or never arrived.
+    llm_usage = with_llm_usage(state, "grounding_check", response)
+
     if grounded:
         logger.info("grounding_check: answer is grounded")
-        return {**state, "grounded": True, "citations": chunks}
+        return {**state, "grounded": True, "citations": chunks, "llm_usage": llm_usage}
 
     logger.info("grounding_check: answer is NOT grounded, declining")
-    return {**state, "answer": _decline_message(), "citations": [], "grounded": False}
+    return {**state, "answer": _decline_message(), "citations": [], "grounded": False, "llm_usage": llm_usage}

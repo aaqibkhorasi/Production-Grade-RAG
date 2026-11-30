@@ -19,3 +19,5 @@ class QueryState(TypedDict, total=False):
     answer: str
     citations: list[Citation]
     grounded: bool
+    # One entry per model call: {name, model, input_tokens, output_tokens}. No text.
+    llm_usage: list[dict]
