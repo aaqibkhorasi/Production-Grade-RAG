@@ -61,6 +61,7 @@ from deepeval.metrics import ContextualPrecisionMetric, ContextualRelevancyMetri
 from deepeval.models import AmazonBedrockModel
 from deepeval.test_case import LLMTestCase
 
+from pipeline.confidence import assess
 from pipeline.graph import run_query
 
 GOLDEN_SET_PATH = Path(__file__).resolve().parent / "golden_qa.json"
@@ -128,6 +129,8 @@ def test_answerable_case_is_grounded_and_cites_expected_source(case, judge_model
     assert case["expected_source_doc"] in cited_source_docs, (
         f"{case['id']}: expected a citation from {case['expected_source_doc']}, got {cited_source_docs}"
     )
+
+    metric_recorder.record(case["id"], "Tier", None, 0, label=assess(result)["tier"])
 
     test_case = LLMTestCase(
         input=case["question"],
