@@ -16,7 +16,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("storage", () => {
   it("round-trips conversations", () => {
     const list = [conv("a", 2), conv("b", 1)];
-    expect(saveConversations(list)).toEqual({ evicted: 0 });
+    expect(saveConversations(list)).toEqual({ evicted: 0, saved: true });
     expect(loadConversations()).toEqual(list);
   });
 
@@ -27,7 +27,7 @@ describe("storage", () => {
 
   it("keeps only the 50 most recently updated", () => {
     const list = Array.from({ length: 53 }, (_, i) => conv(String(i), i));
-    expect(saveConversations(list)).toEqual({ evicted: 3 });
+    expect(saveConversations(list)).toEqual({ evicted: 3, saved: true });
     const loaded = loadConversations();
     expect(loaded).toHaveLength(MAX_CONVERSATIONS);
     expect(loaded[0].id).toBe("52");
@@ -58,15 +58,27 @@ describe("storage", () => {
       if (calls === 1) throw new DOMException("full", "QuotaExceededError");
       real.call(this, k, v);
     });
-    expect(saveConversations([conv("a", 3), conv("b", 2), conv("c", 1)])).toEqual({ evicted: 1 });
+    expect(saveConversations([conv("a", 3), conv("b", 2), conv("c", 1)])).toEqual({ evicted: 1, saved: true });
     expect(loadConversations().map((c) => c.id)).toEqual(["a", "b"]);
   });
 
-  it("does not throw when storage stays full", () => {
+  it("reports saved: false when storage stays full", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("full", "QuotaExceededError");
     });
-    expect(() => saveConversations([conv("a", 2), conv("b", 1)])).not.toThrow();
+    expect(saveConversations([conv("a", 2), conv("b", 1)])).toEqual({ evicted: 0, saved: false });
+    expect(saveConversations([conv("a", 1)])).toEqual({ evicted: 0, saved: false });
+  });
+
+  it("keeps the original data when the corrupt backup cannot be written", () => {
+    localStorage.setItem(STORAGE_KEY, "{not json");
+    const real = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k: string, v: string) {
+      if (k === CORRUPT_KEY) throw new DOMException("full", "QuotaExceededError");
+      real.call(this, k, v);
+    });
+    expect(loadConversations()).toEqual([]);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe("{not json");
   });
 
   it("returns [] when localStorage is unavailable", () => {
@@ -77,7 +89,7 @@ describe("storage", () => {
       throw new Error("denied");
     });
     expect(loadConversations()).toEqual([]);
-    expect(() => saveConversations([conv("a", 1)])).not.toThrow();
+    expect(saveConversations([conv("a", 1)])).toEqual({ evicted: 0, saved: false });
   });
 
   it("titleFrom truncates at 60 chars with an ellipsis", () => {
