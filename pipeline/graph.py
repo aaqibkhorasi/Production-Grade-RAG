@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+
 from langgraph.graph import END, StateGraph
 
 from pipeline.generate import generate
@@ -25,6 +27,16 @@ def build_graph():
     return graph.compile()
 
 
-def run_query(question: str, history: list[dict] | None = None) -> QueryState:
+def stream_query(question: str, history: list[dict] | None = None) -> Iterator[tuple[str, QueryState]]:
     app = build_graph()
-    return app.invoke({"question": question, "history": history or []})
+    initial = {"question": question, "history": history or []}
+    for chunk in app.stream(initial, stream_mode="updates"):
+        for node_name, state in chunk.items():
+            yield node_name, state
+
+
+def run_query(question: str, history: list[dict] | None = None) -> QueryState:
+    final: QueryState = {"question": question, "history": history or []}
+    for _node, state in stream_query(question, history):
+        final = state
+    return final
