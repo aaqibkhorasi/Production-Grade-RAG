@@ -116,9 +116,9 @@ def retrieve(state: QueryState, collection=None) -> QueryState:
 
     duration_ms = (time.perf_counter() - start) * 1000
     logger.info(
-        "retrieve: question=%r vector_candidates=%d bm25_candidates=%d union_candidates=%d "
+        "retrieve: question_chars=%d vector_candidates=%d bm25_candidates=%d union_candidates=%d "
         "chunks_retrieved=%d top_rerank_score=%.4f duration_ms=%.1f",
-        question,
+        len(question),
         len(vector_ids),
         len(bm25_ids),
         len(candidate_ids),
