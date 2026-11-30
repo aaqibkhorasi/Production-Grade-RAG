@@ -15,12 +15,15 @@ live on the root observation in this SDK, so `finish` updates the root span.
 `node_durations_ms` in the root's metadata rather than as child spans.
 """
 
+import hashlib
 import json
 import logging
 import os
+import subprocess
 import threading
 from collections.abc import Callable
 from typing import Any, Protocol
+from urllib.parse import quote
 
 from config.settings import chat_model_id
 from pipeline.confidence import assess
@@ -261,3 +264,95 @@ def score_feedback(trace_id: str, value: int, reason: str | None, comment: str |
             )
     except Exception as exc:
         _log_failure("score_feedback", exc)
+
+
+# --- golden set as a dataset ---------------------------------------------------
+
+GOLDEN_DATASET = "sba-golden"
+
+
+def eval_run_name() -> str:
+    """`<branch>@<sha7>`: CI env vars when present, else the local git checkout."""
+
+    def git(*args: str) -> str:
+        try:
+            out = subprocess.run(["git", *args], capture_output=True, text=True, timeout=5, check=False)
+            return out.stdout.strip()
+        except Exception:
+            return ""
+
+    branch = os.getenv("GITHUB_HEAD_REF") or os.getenv("GITHUB_REF_NAME") or git("rev-parse", "--abbrev-ref", "HEAD")
+    sha = os.getenv("GITHUB_SHA") or git("rev-parse", "HEAD")
+    return f"{branch or 'unknown'}@{sha[:7] or 'unknown'}"
+
+
+def sync_dataset(cases: list[dict], name: str = GOLDEN_DATASET) -> None:
+    """Upsert the golden set: one dataset item per case, keyed by case id."""
+    try:
+        client = _get_client()
+        if client is None:
+            return
+        client.create_dataset(name=name)
+        for case in cases:
+            try:
+                client.create_dataset_item(
+                    dataset_name=name,
+                    id=case["id"],
+                    input=case["question"],
+                    expected_output=case["reference_answer"],
+                    metadata={"category": case["category"], "expected_source_doc": case["expected_source_doc"]},
+                )
+            except Exception as exc:
+                _log_failure("dataset item", exc)
+    except Exception as exc:
+        _log_failure("sync_dataset", exc)
+
+
+def _link_trace_to_item(client, case_id: str, trace_id: str, run_name: str, dataset_name: str) -> None:
+    """Make the trace a run item of dataset item `case_id` under `run_name`.
+
+    langfuse 5.x has no run-item endpoint: the server derives dataset runs
+    from `langfuse.experiment.*` span attributes, exactly as run_experiment
+    sets them. The query's own root span is already ended by now, so a
+    zero-length span carrying the attributes is added to the same trace.
+    """
+    from langfuse._client.attributes import LangfuseOtelSpanAttributes as A
+
+    dataset_id = client.api.datasets.get(dataset_name=quote(dataset_name, safe="")).id
+    project_id = client._get_project_id()
+    # Same derivation as the SDK and server, so re-runs of one run name group.
+    experiment_id = hashlib.sha256(
+        json.dumps(["langfuse-experiment-v1", project_id, dataset_id, run_name], separators=(",", ":"), ensure_ascii=False).encode()
+    ).hexdigest()[:16]
+    span = client.start_observation(trace_context={"trace_id": trace_id}, name="experiment-item-run")
+    span._otel_span.set_attributes(
+        {
+            A.EXPERIMENT_ID: experiment_id,
+            A.EXPERIMENT_NAME: run_name,
+            A.EXPERIMENT_DATASET_ID: dataset_id,
+            A.EXPERIMENT_ITEM_ID: case_id,
+            A.EXPERIMENT_ITEM_ROOT_OBSERVATION_ID: span.id,
+        }
+    )
+    span.end()
+
+
+def record_eval_case(case_id: str, trace_id: str, run_name: str, scores: dict[str, float | None]) -> None:
+    """Link the case's trace to its dataset item and write each non-None score."""
+    try:
+        client = _get_client()
+        if client is None:
+            return
+        try:
+            _link_trace_to_item(client, case_id, trace_id, run_name, GOLDEN_DATASET)
+        except Exception as exc:
+            _log_failure("dataset run link", exc)
+        for name, value in scores.items():
+            if value is None:
+                continue
+            try:
+                client.create_score(name=name, value=float(value), trace_id=trace_id, data_type="NUMERIC")
+            except Exception as exc:
+                _log_failure("eval score", exc)
+    except Exception as exc:
+        _log_failure("record_eval_case", exc)
