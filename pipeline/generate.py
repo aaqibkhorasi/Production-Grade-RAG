@@ -4,7 +4,7 @@ from pathlib import Path
 
 import yaml
 
-from config.settings import get_chat_model
+from config.settings import chat_model_id, get_chat_model
 from pipeline.state import Citation, QueryState
 
 _PROMPTS_PATH = Path(__file__).resolve().parent.parent / "config" / "prompts.yaml"
@@ -28,6 +28,24 @@ def _build_messages(question: str, chunks: list[Citation], history: list[dict] |
         messages.append((turn["role"], turn["content"]))
     messages.append(("human", human))
     return messages
+
+
+def _token_count(usage: dict, key: str) -> int | None:
+    value = usage.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def with_llm_usage(state: QueryState, name: str, response=None) -> list[dict]:
+    """state's llm_usage plus one entry for this model call. Counts only, never text."""
+    usage = getattr(response, "usage_metadata", None)
+    usage = usage if isinstance(usage, dict) else {}
+    entry = {
+        "name": name,
+        "model": chat_model_id(),
+        "input_tokens": _token_count(usage, "input_tokens"),
+        "output_tokens": _token_count(usage, "output_tokens"),
+    }
+    return [*(state.get("llm_usage") or []), entry]
 
 
 def generate(state: QueryState, chat_model=None) -> QueryState:
@@ -55,4 +73,9 @@ def generate(state: QueryState, chat_model=None) -> QueryState:
         f"{tokens_per_sec:.1f}" if tokens_per_sec is not None else None,
     )
 
-    return {**state, "answer": response.content, "citations": chunks}
+    return {
+        **state,
+        "answer": response.content,
+        "citations": chunks,
+        "llm_usage": with_llm_usage(state, "generate", response),
+    }

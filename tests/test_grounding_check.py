@@ -90,3 +90,27 @@ def test_grounding_check_declines_deterministically_on_the_insufficient_marker()
     assert result["citations"] == []
     assert "INSUFFICIENT_CONTEXT" not in result["answer"]
     chat_model.invoke.assert_not_called()
+
+
+def test_grounding_check_decline_marker_path_appends_no_usage():
+    from pipeline.grounding_check import _insufficient_context_marker
+
+    fake_model = Mock()
+    state = {**_state_with_answer(_insufficient_context_marker()), "llm_usage": []}
+
+    result = grounding_check(state, chat_model=fake_model)
+
+    fake_model.invoke.assert_not_called()
+    assert result["llm_usage"] == []
+
+
+def test_grounding_check_records_usage_even_when_judge_fails(monkeypatch):
+    monkeypatch.setenv("CHAT_MODEL_ID", "test-model")
+    fake_model = Mock()
+    fake_model.invoke.side_effect = RuntimeError("bedrock down")
+
+    result = grounding_check(_state_with_answer("Some answer."), chat_model=fake_model)
+
+    assert result["llm_usage"] == [
+        {"name": "grounding_check", "model": "test-model", "input_tokens": None, "output_tokens": None}
+    ]

@@ -61,3 +61,13 @@ def test_get_embedding_model_openai_provider(monkeypatch):
     with patch("config.settings.OpenAIEmbeddings") as mock_embeddings:
         get_embedding_model()
         mock_embeddings.assert_called_once_with(model="text-embedding-3-small")
+
+
+def test_chat_model_id_matches_provider_default_and_override(monkeypatch):
+    from config.settings import chat_model_id
+
+    monkeypatch.setenv("MODEL_PROVIDER", "openai")
+    monkeypatch.delenv("CHAT_MODEL_ID", raising=False)
+    assert chat_model_id() == "gpt-4o-mini"
+    monkeypatch.setenv("CHAT_MODEL_ID", "custom")
+    assert chat_model_id() == "custom"
