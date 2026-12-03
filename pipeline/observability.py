@@ -59,14 +59,25 @@ def _log_failure(what: str, exc: BaseException) -> None:
 # --- export-stage masking -------------------------------------------------
 
 
-def _mask_value(value: Any) -> Any:
+def _mask_value(value: Any, *, mask_ints: bool = False) -> Any:
+    """Regex-mask every string (dict keys too) inside a decoded JSON value.
+
+    Floats are kept: a long score like 0.123456789012345 is not a card
+    number. With `mask_ints`, an int whose digits look like an identifier
+    becomes the masked string, so the result is still valid JSON."""
     if isinstance(value, str):
         return regex_mask(value)
     if isinstance(value, list):
-        return [_mask_value(v) for v in value]
+        return [_mask_value(v, mask_ints=mask_ints) for v in value]
     if isinstance(value, dict):
-        return {k: _mask_value(v) for k, v in value.items()}
-    return value  # numbers, bools, None: a long float is not a card number
+        return {
+            (regex_mask(k) if isinstance(k, str) else k): _mask_value(v, mask_ints=mask_ints)
+            for k, v in value.items()
+        }
+    if mask_ints and isinstance(value, int) and not isinstance(value, bool):
+        masked = regex_mask(str(value))
+        return value if masked == str(value) else masked
+    return value  # floats, bools, None
 
 
 def _is_metadata_key(key: str) -> bool:
@@ -78,16 +89,38 @@ def _regex_mask_raw(value: str) -> str:
     return value if masked == value else masked
 
 
+def _encode(value: Any) -> str:
+    # The SDK's own encoding of input/output/metadata values.
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+
+
+def _mask_raw_attribute(value: str) -> str:
+    """Input/output: a JSON list/dict is masked structurally; anything else raw.
+
+    Regex over JSON text misses identifiers next to an escape: in
+    `{"q":"line\\n123-45-6789"}` the `n` of `\\n` defeats the `\\b` of the
+    SSN pattern. Plain strings -- including ones that parse as a bare JSON
+    number -- are regex-masked as the raw text they are."""
+    try:
+        decoded = json.loads(value)
+    except (ValueError, TypeError):
+        return _regex_mask_raw(value)
+    if not isinstance(decoded, (list, dict)):
+        return _regex_mask_raw(value)
+    masked = _mask_value(decoded, mask_ints=True)
+    return value if masked == decoded else _encode(masked)
+
+
 def _mask_attribute(key: str, value: Any) -> Any:
     """Masked attribute value, or the same object when nothing changed.
 
-    The SDK passes str input/output through raw, but JSON-encodes every
-    metadata value. Raw strings are always regex-masked, even when they
-    look like a number. Metadata is decoded so that real numbers (scores)
+    The SDK passes str input/output through raw (and JSON-encodes a
+    dict/list one), but JSON-encodes every metadata value. Input/output
+    are handled by `_mask_raw_attribute`. Metadata is decoded so that real numbers (scores)
     are kept and only the strings inside are masked."""
     if isinstance(value, str):
         if not _is_metadata_key(key):
-            return _regex_mask_raw(value)
+            return _mask_raw_attribute(value)
         try:
             decoded = json.loads(value)
         except (ValueError, TypeError):
@@ -95,7 +128,7 @@ def _mask_attribute(key: str, value: Any) -> Any:
         if not isinstance(decoded, (str, list, dict)):
             return value  # a JSON number/bool/null the SDK encoded
         masked = _mask_value(decoded)
-        return value if masked == decoded else json.dumps(masked, separators=(",", ":"), ensure_ascii=False)
+        return value if masked == decoded else _encode(masked)
     if isinstance(value, (list, tuple)) and all(isinstance(v, str) for v in value):
         masked = tuple(regex_mask(v) for v in value)
         return value if list(masked) == list(value) else masked
