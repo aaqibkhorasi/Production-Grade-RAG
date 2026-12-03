@@ -12,7 +12,14 @@ from pathlib import Path
 
 import pytest
 
-from eval.tiers import separation
+from config.env import load_env
+
+# `pytest eval/` is an entry point: pick up .env before the eval modules (and
+# the clients they build) read the environment. The offline `pytest` run
+# (tests/) never loads this file.
+load_env()
+
+from eval.tiers import separation  # noqa: E402
 
 METRIC_COLUMNS = ("Faithfulness", "Contextual Precision", "Contextual Relevancy")
 

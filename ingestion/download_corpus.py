@@ -58,6 +58,9 @@ def download_corpus(raw_dir: Path = RAW_DIR) -> list[Path]:
 
 
 if __name__ == "__main__":
+    from config.env import load_env
+
+    load_env()
     logging.basicConfig(level=logging.INFO, format="%(name)s %(levelname)s %(message)s")
     for path in download_corpus():
         print(f"downloaded: {path}")

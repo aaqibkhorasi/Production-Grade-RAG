@@ -67,14 +67,9 @@ def test_non_string_expected_output_skipped():
         assert export.to_golden_case(_item(expected_output=bad)) is None
 
 
-def test_import_does_not_call_load_dotenv(monkeypatch):
-    import dotenv
-
-    calls = []
-    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: calls.append(1))
-    spec = importlib.util.spec_from_file_location("export_fresh", export.__file__)
-    spec.loader.exec_module(importlib.util.module_from_spec(spec))
-    assert calls == []
+# Import-time .env loading is covered by tests/test_env_loading.py, in a
+# fresh interpreter (an in-process check passes vacuously once
+# config.settings has been imported).
 
 
 def test_to_golden_case_skips_missing_expected_output(caplog):

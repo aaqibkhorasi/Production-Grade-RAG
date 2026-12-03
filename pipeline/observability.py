@@ -31,7 +31,10 @@ from pipeline.pii import REDACTION_UNAVAILABLE, mask_text, masking_mode, regex_m
 
 logger = logging.getLogger(__name__)
 
-GIT_SHA = os.getenv("GIT_SHA", "unknown")
+
+def git_sha() -> str:
+    """Read at call time, so a `.env` loaded after import is honoured."""
+    return os.getenv("GIT_SHA") or "unknown"
 
 
 class TraceHandle(Protocol):
@@ -124,9 +127,10 @@ def _build_client():
     from langfuse import Langfuse
 
     # Keys, LANGFUSE_HOST and LANGFUSE_TRACING_ENVIRONMENT are read from env by the SDK.
+    sha = git_sha()
     return Langfuse(
         mask_otel_spans=_mask_otel_spans,
-        release=None if GIT_SHA == "unknown" else GIT_SHA,
+        release=None if sha == "unknown" else sha,
     )
 
 
@@ -227,7 +231,7 @@ def record_query(run, handle: TraceHandle) -> None:
             "chunk_count": len(retrieved),
             "source_docs": list(dict.fromkeys(c.get("source_doc") for c in retrieved)),
             "history_len": len(run.history or []),
-            "git_sha": GIT_SHA,
+            "git_sha": git_sha(),
             "chat_model": chat_model_id(),
         }
         handle.finish(

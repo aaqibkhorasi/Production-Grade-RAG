@@ -1,12 +1,11 @@
 import os
 
-from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
 from langchain_aws import BedrockEmbeddings
 from langchain_ollama import OllamaEmbeddings
 from langchain_openai import OpenAIEmbeddings
 
-load_dotenv()
+# .env is loaded by entry points (config.env.load_env), never on import.
 
 _DEFAULT_CHAT_MODEL_IDS = {
     "bedrock": "us.anthropic.claude-haiku-4-5-20251001-v1:0",

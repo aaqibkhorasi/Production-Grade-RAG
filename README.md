@@ -137,17 +137,13 @@ AWS_REGION=us-east-1
 
 `.env` is gitignored. Never commit real credentials.
 
+`.env` is read by the entry points — the API on startup, the ingestion and `scripts/` commands, and `pytest eval/` — not when a module is imported. Variables already set in your shell take precedence. The offline `pytest` run never reads it, and `tests/conftest.py` also clears any `LANGFUSE_*` / `PII_*` variables in your shell, so unit tests cannot trace to a real project or call the Guardrail.
+
 ### 3. Build the index
 
 ```bash
 python -m ingestion.download_corpus     # fetches into data/raw/ (gitignored)
-
-python -c "
-import logging
-logging.basicConfig(level=logging.INFO, format='%(name)s %(levelname)s %(message)s')
-from ingestion.orchestrator import run_ingestion
-run_ingestion()
-"
+python -m ingestion.orchestrator        # chunks, embeds and writes chroma_db/
 ```
 
 This costs a few cents in embedding calls and takes roughly a minute. Expect output close to:
