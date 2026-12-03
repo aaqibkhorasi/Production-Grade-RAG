@@ -63,3 +63,20 @@ def test_importing_tiers_does_not_pull_in_deepeval():
 
     code = "import sys, eval.tiers; sys.exit('deepeval' in sys.modules)"
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+def test_raw_tier_uses_three_tiers_even_when_the_app_ships_two(monkeypatch):
+    from eval.tiers import raw_tier
+    from pipeline import confidence
+
+    monkeypatch.setattr(confidence, "THREE_TIERS_ENABLED", False)
+    cite = lambda d: {"source_doc": d, "effective_date": "", "program": "", "chunk_text": "", "heading_path": ""}  # noqa: E731
+    strong = {"grounded": True, "kept_scores": [0.9, 0.5], "citations": [cite("a.pdf")]}
+    flat = {"grounded": True, "kept_scores": [0.9, 0.89], "citations": [cite("a.pdf"), cite("b.pdf")]}
+
+    assert raw_tier(strong) == "strong"
+    assert raw_tier(flat) == "check_sources"
+    assert raw_tier({"grounded": False}) == "not_covered"
+    # What the app shows is unchanged.
+    assert confidence.assess(flat)["tier"] == "verified"
+    assert confidence.THREE_TIERS_ENABLED is False

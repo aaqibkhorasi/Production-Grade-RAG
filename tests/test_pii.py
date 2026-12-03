@@ -127,3 +127,10 @@ def test_regex_order_matters_card_before_phone_ssn_ein():
     assert regex_mask("4111-1111-1111-1111") == "[CARD]"
     # SSN/EIN/phone each keep their own label.
     assert regex_mask("123-45-6789, 12-3456789, 555-123-4567") == "[SSN], [EIN], [PHONE]"
+
+
+def test_blank_guardrail_version_falls_back_to_draft(monkeypatch):
+    monkeypatch.setenv("PII_GUARDRAIL_VERSION", "")
+    c = StubClient({"action": "NONE"})
+    mask_text("hello", client=c)
+    assert c.calls[0]["guardrailVersion"] == "DRAFT"

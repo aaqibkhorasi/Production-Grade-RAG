@@ -65,7 +65,7 @@ def _render(rows: list[dict]) -> str:
         "gates are groundedness and citing the expected source document, which are",
         "ordinary pytest assertions and fail the run on their own.",
         "",
-        "| Case | " + " | ".join(METRIC_COLUMNS) + " | Tier |",
+        "| Case | " + " | ".join(METRIC_COLUMNS) + " | Tier (three-tier) |",
         "| --- | " + " | ".join("---" for _ in METRIC_COLUMNS) + " | --- |",
     ]
     for case_id in sorted(by_case):

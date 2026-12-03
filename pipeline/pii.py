@@ -57,7 +57,7 @@ def mask_text(text: str, client=None) -> str:
             client = _build_client()
         response = client.apply_guardrail(
             guardrailIdentifier=guardrail_id,
-            guardrailVersion=os.getenv("PII_GUARDRAIL_VERSION", "DRAFT"),
+            guardrailVersion=os.getenv("PII_GUARDRAIL_VERSION") or "DRAFT",  # blank counts as unset
             source="INPUT",
             content=[{"text": {"text": text}}],
         )

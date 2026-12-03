@@ -85,3 +85,12 @@ def test_two_tier_mode_omits_flatness_reasons(monkeypatch):
     for scores in ([0.9], [0.9, 0.89]):
         reasons = assess(_state(scores))["reasons"]
         assert reasons == ["Checked against 1 source passage", "All from SBA SOP 50 10 8.1"]
+
+
+def test_three_tiers_argument_overrides_the_flag_for_one_call(monkeypatch):
+    monkeypatch.setattr(confidence, "THREE_TIERS_ENABLED", False)
+    state = _state([0.9, 0.5])
+    assert assess(state)["tier"] == "verified"
+    assert assess(state, three_tiers=True)["tier"] == "strong"
+    monkeypatch.setattr(confidence, "THREE_TIERS_ENABLED", True)
+    assert assess(state, three_tiers=False)["tier"] == "verified"
