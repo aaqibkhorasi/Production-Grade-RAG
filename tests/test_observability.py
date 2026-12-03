@@ -364,6 +364,61 @@ def test_mask_otel_spans_regex_masks_every_string_attribute():
     assert "count" not in patched and "clean" not in patched
 
 
+def _mask_attrs(attributes: dict) -> dict:
+    from langfuse.types import MaskOtelSpansParams, OtelSpanData, OtelSpanIdentifier
+
+    ident = OtelSpanIdentifier(trace_id=TRACE_ID, span_id="0123456789abcdef")
+    span = OtelSpanData(
+        trace_id=TRACE_ID, span_id="0123456789abcdef", parent_span_id=None, name="query",
+        instrumentation_scope_name="langfuse-sdk", instrumentation_scope_version=None,
+        attributes=attributes, resource_attributes={},
+    )
+    result = observability._mask_otel_spans(params=MaskOtelSpansParams(spans={ident: span}))
+    patch_ = result.span_patches.get(ident)
+    return patch_.set_attributes if patch_ else {}
+
+
+def test_json_input_is_masked_structurally_so_escapes_cannot_hide_an_identifier():
+    # JSON-encoded, "\n" sits right before the SSN and defeats the \b in the regex.
+    raw = json.dumps({"q": "line\n123-45-6789"}, separators=(",", ":"))
+    assert "123-45-6789" in raw and observability.regex_mask(raw) == raw  # the leak
+
+    patched = _mask_attrs({"langfuse.observation.input": raw})
+
+    assert json.loads(patched["langfuse.observation.input"]) == {"q": "line\n[SSN]"}
+    assert "123-45-6789" not in patched["langfuse.observation.input"]
+
+
+def test_json_input_with_non_ascii_stays_valid_compact_json():
+    raw = json.dumps({"q": "café — mail jane@example.com", "k": [1, "x"]}, separators=(",", ":"), ensure_ascii=False)
+
+    out = _mask_attrs({"langfuse.observation.output": raw})["langfuse.observation.output"]
+
+    assert json.loads(out) == {"q": "café — mail [EMAIL]", "k": [1, "x"]}
+    assert out == json.dumps(json.loads(out), separators=(",", ":"), ensure_ascii=False)
+
+
+def test_json_input_masks_keys_and_card_like_integers():
+    raw = json.dumps({"jane@example.com": [4111111111111111, 7]}, separators=(",", ":"))
+
+    out = _mask_attrs({"langfuse.observation.input": raw})["langfuse.observation.input"]
+
+    assert json.loads(out) == {"[EMAIL]": ["[CARD]", 7]}
+
+
+def test_plain_and_bare_number_strings_are_still_regex_masked_raw():
+    patched = _mask_attrs(
+        {
+            "langfuse.observation.input": "ssn 123-45-6789",
+            "langfuse.observation.output": "4111111111111111",
+            "langfuse.observation.metadata.clean": json.dumps({"a": "fine"}),
+        }
+    )
+    assert patched["langfuse.observation.input"] == "ssn [SSN]"
+    assert patched["langfuse.observation.output"] == "[CARD]"
+    assert "langfuse.observation.metadata.clean" not in patched
+
+
 def test_real_sdk_export_contains_no_raw_identifiers(monkeypatch):
     """End to end through the pinned SDK's exporter path, offline."""
     from langfuse import Langfuse
