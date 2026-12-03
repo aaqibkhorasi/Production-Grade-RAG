@@ -7,6 +7,9 @@ RUN npm run build
 
 FROM python:3.11-slim
 WORKDIR /app
+# Tags traces with the commit they came from (`unknown` when not passed).
+ARG GIT_SHA=unknown
+ENV GIT_SHA=$GIT_SHA
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .

@@ -55,7 +55,8 @@ jobs:
           # Absent secrets arrive as empty strings, which count as "not configured".
           LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
-          LANGFUSE_HOST: ${{ secrets.LANGFUSE_HOST }}
+          # An unset secret would be an empty host; fall back to Langfuse Cloud.
+          LANGFUSE_HOST: ${{ secrets.LANGFUSE_HOST || 'https://cloud.langfuse.com' }}
           LANGFUSE_TRACING_ENVIRONMENT: ci
           PII_MASKING: "off"
           GIT_SHA: ${{ github.sha }}
@@ -82,4 +83,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build .
+      - run: docker build --build-arg GIT_SHA=${{ github.sha }} .

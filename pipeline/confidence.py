@@ -21,7 +21,14 @@ _LABELS: dict[str, str] = {
 }
 
 
-def assess(state: QueryState) -> dict:
+def assess(state: QueryState, three_tiers: bool | None = None) -> dict:
+    """Confidence tier for a finished query.
+
+    `three_tiers` overrides THREE_TIERS_ENABLED for this call only; the eval
+    report uses it to keep measuring the three-tier split the app no longer
+    shows."""
+    if three_tiers is None:
+        three_tiers = THREE_TIERS_ENABLED
     if not state.get("grounded"):
         return {
             "tier": "not_covered",
@@ -45,13 +52,13 @@ def assess(state: QueryState) -> dict:
         reasons.append(f"Drawn from {len(docs)} documents")
     # Flatness is only meaningful in three-tier mode; two-tier mode exists
     # because it did not predict answer quality.
-    if THREE_TIERS_ENABLED:
+    if three_tiers:
         reasons.append(
             "One passage clearly matched best"
             if tier == "strong"
             else "Several passages matched about equally — check the sources"
         )
 
-    if not THREE_TIERS_ENABLED:
+    if not three_tiers:
         tier = "verified"
     return {"tier": tier, "label": _LABELS[tier], "reasons": reasons}

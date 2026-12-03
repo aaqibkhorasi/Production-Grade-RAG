@@ -3,8 +3,18 @@
 Pure functions over recorded rows, so the pass rule is testable offline.
 """
 
+from pipeline.confidence import assess
+
 FAITHFULNESS = "Faithfulness"
 MIN_MARGIN = 3
+
+
+def raw_tier(state: dict) -> str:
+    """The three-tier assessment, whatever the app currently ships.
+
+    In two-tier mode every grounded answer is "verified", which would leave
+    nothing in "check_sources" to measure."""
+    return assess(state, three_tiers=True)["tier"]
 
 
 def separation(rows: list[dict], threshold: float = 0.7) -> dict:

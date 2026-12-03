@@ -61,7 +61,7 @@ from deepeval.metrics import ContextualPrecisionMetric, ContextualRelevancyMetri
 from deepeval.models import AmazonBedrockModel
 from deepeval.test_case import LLMTestCase
 
-from pipeline.confidence import assess
+from eval.tiers import raw_tier
 from pipeline.observability import eval_run_name, record_eval_case, record_query, start_trace, sync_dataset
 from pipeline.runner import QueryRun, execute, new_trace_id
 
@@ -166,7 +166,9 @@ def test_answerable_case_is_grounded_and_cites_expected_source(case, judge_model
             f"{case['id']}: expected a citation from {case['expected_source_doc']}, got {cited_source_docs}"
         )
 
-        metric_recorder.record(case["id"], "Tier", None, 0, label=assess(result)["tier"])
+        # The raw three-tier split, so the report's separation line stays
+        # meaningful while the app ships two tiers.
+        metric_recorder.record(case["id"], "Tier", None, 0, label=raw_tier(result))
 
         test_case = LLMTestCase(
             input=case["question"],
