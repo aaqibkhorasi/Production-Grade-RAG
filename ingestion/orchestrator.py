@@ -32,3 +32,16 @@ def run_ingestion(raw_dir: Path = RAW_DIR) -> int:
     invalidate_bm25_index()
     logger.info("ingestion complete: sources=%d total_chunks=%d", len(CORPUS_MANIFEST), total)
     return total
+
+
+def main() -> None:
+    """`python -m ingestion.orchestrator`: build the index from data/raw/."""
+    from config.env import load_env
+
+    load_env()
+    logging.basicConfig(level=logging.INFO, format="%(name)s %(levelname)s %(message)s")
+    run_ingestion()
+
+
+if __name__ == "__main__":
+    main()

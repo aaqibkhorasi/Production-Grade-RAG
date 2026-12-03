@@ -17,6 +17,7 @@ from api.schemas import (
     QueryRequest,
     QueryResponse,
 )
+from config.env import load_env
 from ingestion.embed import get_chroma_collection
 from ingestion.manifest import CORPUS_MANIFEST, entry_for
 from ingestion.orchestrator import run_ingestion
@@ -31,6 +32,8 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    # Load .env here, not on import: tests import this module.
+    load_env()
     # Fail fast on a masking misconfiguration instead of on the first trace.
     masking_mode()
     yield

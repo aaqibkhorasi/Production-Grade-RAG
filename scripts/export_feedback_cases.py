@@ -15,8 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from dotenv import load_dotenv
-
+from config.env import load_env  # noqa: E402
 from pipeline import observability  # noqa: E402
 
 logger = logging.getLogger("export_feedback_cases")
@@ -71,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dataset", default=DEFAULT_DATASET)
     parser.add_argument("--out", default=DEFAULT_OUT)
     args = parser.parse_args(argv)
-    load_dotenv()
+    load_env()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
 
     if Path(args.out).name == "golden_qa.json":
