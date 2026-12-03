@@ -1,4 +1,8 @@
+import asyncio
+import gc
 import json
+import threading
+import time
 from unittest.mock import patch
 
 import pytest
@@ -405,6 +409,87 @@ def test_stream_records_trace_even_when_execute_raises(monkeypatch):
         except RuntimeError:
             pass
     assert len(events) == 1
+
+
+class _CountingTrace:
+    """A non-noop handle whose finish records the thread it ran on."""
+
+    def __init__(self):
+        self.finish_threads: list[int] = []
+
+    def node_finished(self, name, start_ns, end_ns):
+        pass
+
+    def finish(self, **_kwargs):
+        self.finish_threads.append(threading.get_ident())
+
+
+def test_stream_disconnect_mid_pipeline_finishes_trace_once_off_the_event_loop(monkeypatch):
+    """Client leaves while the graph runs: the response's background task and
+    the abandoned generator's close must not both mask and finish the trace,
+    and masking must never run on the event-loop thread."""
+    trace = _CountingTrace()
+    monkeypatch.setattr("api.main.start_trace", lambda trace_id: trace)
+
+    def slow_execute(run, handle=None):
+        run.state = {"question": run.question}
+        yield "retrieve"
+        time.sleep(0.3)  # still running when the client disconnects
+        run.state = {**run.state, **_ok_result()}
+        yield "grounding_gate"
+        yield "generate"
+
+    monkeypatch.setattr("api.main.execute", slow_execute)
+
+    async def scenario() -> int:
+        body = json.dumps({"question": "q", "history": []}).encode()
+        messages = [{"type": "http.request", "body": body, "more_body": False}]
+
+        async def receive():
+            if messages:
+                return messages.pop(0)
+            await asyncio.sleep(0.05)
+            return {"type": "http.disconnect"}
+
+        async def send(_message):
+            pass
+
+        scope = {
+            "type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"}, "http_version": "1.1",
+            "method": "POST", "path": "/query/stream", "raw_path": b"/query/stream", "query_string": b"",
+            "headers": [(b"content-type", b"application/json")], "scheme": "http", "server": ("t", 80),
+            "client": ("c", 1), "root_path": "", "app": app, "state": {},
+        }
+        await app(scope, receive, send)
+        await asyncio.sleep(0.6)  # let the abandoned generator finish its step
+        gc.collect()  # closing it raises GeneratorExit inside event_source
+        await asyncio.sleep(0.2)
+        return threading.get_ident()
+
+    loop_thread = asyncio.run(scenario())
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline and any(t.name == "record-query" for t in threading.enumerate()):
+        time.sleep(0.02)
+
+    assert len(trace.finish_threads) == 1
+    assert trace.finish_threads[0] != loop_thread
+
+
+def test_stream_generator_close_hands_record_query_to_a_worker(monkeypatch):
+    """GeneratorExit in event_source must not run record_query on the closing thread."""
+    calls = []
+    monkeypatch.setattr("api.main.record_query", lambda run, h: calls.append(threading.get_ident()))
+    monkeypatch.setattr("api.main.execute", _stub_execute(_ok_result()))
+
+    run = main_module._new_run(main_module.QueryRequest(question="q"))
+    source = main_module._stream_events(run, object())
+    next(source)  # first progress event; the generator is now suspended inside the try
+    source.close()
+    for thread in [t for t in threading.enumerate() if t.name == "record-query"]:
+        thread.join(2)
+
+    assert len(calls) == 1
+    assert calls[0] != threading.get_ident()
 
 
 def test_feedback_schedules_score_feedback(monkeypatch):

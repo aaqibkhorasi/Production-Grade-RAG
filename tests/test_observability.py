@@ -180,6 +180,44 @@ def test_record_query_never_sends_history_or_chunk_text(fake):
     assert set(metadata) >= {"git_sha", "chat_model", "node_durations_ms"}
 
 
+def test_record_query_finishes_a_run_at_most_once(fake):
+    handle = observability.start_trace(TRACE_ID)
+    run = _run()
+    with patch("pipeline.observability.mask_text", return_value="MASKED") as mask:
+        observability.record_query(run, handle)
+        observability.record_query(run, handle)
+
+    assert len(fake.roots[0].updates) == 1
+    assert mask.call_count == 2  # question + answer, once
+
+
+def test_record_query_once_guard_holds_under_concurrency(fake):
+    import threading
+
+    handle = observability.start_trace(TRACE_ID)
+    run = _run()
+    barrier = threading.Barrier(8)
+
+    def go():
+        barrier.wait()
+        observability.record_query(run, handle)
+
+    with patch("pipeline.observability.mask_text", return_value="MASKED"):
+        threads = [threading.Thread(target=go) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+    assert len(fake.roots[0].updates) == 1
+
+
+def test_query_run_claim_finish_is_true_exactly_once():
+    run = _run()
+    assert run.claim_finish() is True
+    assert run.claim_finish() is False
+
+
 def test_record_query_swallows_langfuse_errors(fake, caplog):
     handle = observability.start_trace(TRACE_ID)
     fake.roots[0].update = lambda **kw: (_ for _ in ()).throw(ConnectionError("down " + QUESTION))

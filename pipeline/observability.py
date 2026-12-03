@@ -217,8 +217,11 @@ def _mask(text: str) -> str:
 def record_query(run, handle: TraceHandle) -> None:
     """Mask the question and answer, build metadata, and finish the trace.
 
-    Meant to run after the response is sent (masking can take ~3 s)."""
+    Meant to run after the response is sent (masking can take ~3 s). Runs at
+    most once per run, however many paths call it."""
     try:
+        if not run.claim_finish():
+            return
         if isinstance(handle, NoopTrace):
             return
         state = run.state
