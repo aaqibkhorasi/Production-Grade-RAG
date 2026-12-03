@@ -1,4 +1,5 @@
 import secrets
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -22,6 +23,20 @@ class QueryRun:
     history: list[dict]
     state: QueryState = field(default_factory=dict)
     node_durations_ms: dict[str, float] = field(default_factory=dict)
+    _finished: bool = field(default=False, init=False, repr=False, compare=False)
+    _finish_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False, compare=False)
+
+    def claim_finish(self) -> bool:
+        """True for exactly one caller: the one that should finish the trace.
+
+        Several paths may try (a response's background task, a failed or
+        abandoned stream); masking twice would double the cost and the
+        trace update."""
+        with self._finish_lock:
+            if self._finished:
+                return False
+            self._finished = True
+            return True
 
 
 def execute(run: QueryRun, handle: "TraceHandle | None" = None) -> Iterator[str]:

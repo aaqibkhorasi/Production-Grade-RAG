@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -101,40 +102,50 @@ def query(request: QueryRequest, background: BackgroundTasks) -> QueryResponse:
     )
 
 
+def _stream_events(run: QueryRun, handle):
+    # Correctness-first: run the full graph (retrieve -> grounding_gate ->
+    # generate -> grounding_check) before showing any answer text. The
+    # answer is only ever "streamed" after it has already been verified --
+    # this endpoint never shows text the grounding check hasn't approved.
+    try:
+        for node in execute(run, handle):
+            yield _sse("progress", {"step": node})
+        result = run.state
+    except GeneratorExit:
+        # The client left and the generator is being closed -- possibly by
+        # the garbage collector on the event-loop thread, where seconds of
+        # masking would stall every request. Hand off to a worker; the
+        # response's background task usually got there first, and
+        # record_query runs at most once per run.
+        threading.Thread(target=record_query, args=(run, handle), name="record-query", daemon=True).start()
+        raise
+    except BaseException:
+        # A failed stream skips the response's background task, so end the
+        # root span here (this runs on the threadpool thread driving the
+        # generator, not the event loop).
+        record_query(run, handle)
+        raise
+
+    citations = [_citation_response(c).model_dump() for c in result["citations"]]
+    yield _sse("citations", {"citations": citations})
+
+    for piece in _split_for_replay(result["answer"]):
+        yield _sse("token", {"text": piece})
+
+    yield _sse("grounded", {"grounded": result["grounded"]})
+    yield _sse("confidence", assess(result))
+    yield _sse("trace", {"trace_id": run.trace_id})
+    yield _sse("done", {})
+
+
 @app.post("/query/stream")
 def query_stream(request: QueryRequest) -> StreamingResponse:
     run = _new_run(request)
     handle = start_trace(run.trace_id)
-
-    def event_source():
-        # Correctness-first: run the full graph (retrieve -> grounding_gate ->
-        # generate -> grounding_check) before showing any answer text. The
-        # answer is only ever "streamed" after it has already been verified --
-        # this endpoint never shows text the grounding check hasn't approved.
-        try:
-            for node in execute(run, handle):
-                yield _sse("progress", {"step": node})
-            result = run.state
-        except BaseException:
-            # A failed or abandoned stream skips the response's background
-            # task, so end the root span here.
-            record_query(run, handle)
-            raise
-
-        citations = [_citation_response(c).model_dump() for c in result["citations"]]
-        yield _sse("citations", {"citations": citations})
-
-        for piece in _split_for_replay(result["answer"]):
-            yield _sse("token", {"text": piece})
-
-        yield _sse("grounded", {"grounded": result["grounded"]})
-        yield _sse("confidence", assess(result))
-        yield _sse("trace", {"trace_id": run.trace_id})
-        yield _sse("done", {})
-
-    # record_query (PII masking) runs after the final `done` event is sent.
+    # record_query (PII masking) runs after the final `done` event is sent,
+    # or after a disconnect; it finishes the trace at most once.
     return StreamingResponse(
-        event_source(),
+        _stream_events(run, handle),
         media_type="text/event-stream",
         background=BackgroundTask(record_query, run, handle),
     )
