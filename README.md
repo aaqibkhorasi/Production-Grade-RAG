@@ -94,6 +94,7 @@ Both diagrams are editable — the `.drawio` sources live alongside the exports 
 ## Prerequisites
 
 - **Python 3.11** (the version CI runs)
+- **Node.js 22** (the version CI and the Docker build use) to build or develop the web UI
 - **An AWS account with Amazon Bedrock access.** Reranking always calls Bedrock regardless of which provider you pick for chat and embeddings, so AWS credentials are required either way.
 - Bedrock **model access granted** in your region for:
   - `cohere.rerank-v3-5:0` (reranking)
@@ -101,7 +102,7 @@ Both diagrams are editable — the `.drawio` sources live alongside the exports 
   - `us.anthropic.claude-haiku-4-5-20251001-v1:0` (generation)
 - An IAM identity with `bedrock:Rerank`, `bedrock:InvokeModel` and `bedrock:ApplyGuardrail`
 
-**PII masking (one-time setup).** Text sent to tracing is masked with a Bedrock Guardrail. The owner runs `python scripts/create_guardrail.py` once and copies the printed `PII_GUARDRAIL_ID` and `PII_GUARDRAIL_VERSION` into `.env`. Confirm current Guardrails pricing on the official Amazon Bedrock pricing page before running it. If masking fails for any reason, the text is replaced with `[redaction unavailable]` rather than sent raw.
+**PII masking (one-time setup).** Text sent to tracing is masked with a Bedrock Guardrail. Whoever deploys the app runs `python scripts/create_guardrail.py` once (it reads AWS credentials from `.env` or your shell) and copies the printed `PII_GUARDRAIL_ID` and `PII_GUARDRAIL_VERSION` into `.env`. Confirm current Guardrails pricing on the official Amazon Bedrock pricing page before running it. If masking fails for any reason, the text is replaced with `[redaction unavailable]` rather than sent raw.
 
 Model access is granted per-region in the Bedrock console and is not enabled by default — if you skip this step, the first query fails with an access-denied error.
 
@@ -171,8 +172,10 @@ Open <http://localhost:8000> and ask something like *"What is the SBA upfront gu
 For UI development, run the Vite dev server alongside the API for hot reload:
 
 ```bash
-npm --prefix web run dev
+npm --prefix web run dev            # UI on http://localhost:5173
 ```
+
+The dev server proxies `/query`, `/feedback`, `/meta` and `/health` to the API on port 8000, so keep `uvicorn` running in another terminal.
 
 ### Or with Docker
 
@@ -181,7 +184,7 @@ cp .env.example .env    # edit it as above first
 docker compose up --build
 ```
 
-One `app` service on <http://localhost:8000>, built from a multi-stage `Dockerfile` that compiles the web app and serves it from FastAPI. `chroma_db/` and `data/` are bind-mounted, so an index you built on the host is reused — if you have not built one yet, call `POST /ingest` once the API is up.
+One `app` service on <http://localhost:8000>, built from a multi-stage `Dockerfile` that compiles the web app and serves it from FastAPI. Pass `--build-arg GIT_SHA=$(git rev-parse HEAD)` to `docker build` to tag traces with the commit; it defaults to `unknown`. `chroma_db/` and `data/` are bind-mounted, so an index you built on the host is reused — if you have not built one yet, call `POST /ingest` once the API is up.
 
 ## API
 
@@ -221,7 +224,7 @@ Interactive docs are at <http://localhost:8000/docs>.
 
 ## Observability & privacy
 
-Every query can be traced in [Langfuse](https://langfuse.com): one trace per question, with a span for each pipeline step (retrieve, grounding gate, generate, grounding check), timings, token usage per model call, and a little metadata (grounded or not, confidence tier, rerank scores, source documents, git SHA). Thumbs-up/down feedback from the chat UI lands on the same trace as a score, with its reason. Tracing is off unless `LANGFUSE_PUBLIC_KEY` is set, and it happens after the response is sent, so it never slows an answer down.
+Every query can be traced in [Langfuse](https://langfuse.com): one trace per question, with how long each pipeline step took (retrieve, grounding gate, generate, grounding check — recorded as `node_durations_ms` in the trace metadata, not as separate spans), token usage per model call, and a little metadata (grounded or not, confidence tier, rerank scores, source documents, git SHA). Thumbs-up/down feedback from the chat UI lands on the same trace as a score, with its reason. Tracing is off unless `LANGFUSE_PUBLIC_KEY` is set, and it happens after the response is sent, so it never slows an answer down.
 
 **What is masked, and how.** Questions, answers and feedback comments are free text, so they are masked before they leave the process: first by a Bedrock Guardrail that detects personal data (names, EINs, account numbers and so on), then by a regex pass that catches what it missed. If the Guardrail can't be reached the text is replaced with `[redaction unavailable]` rather than sent as-is, so the failure mode is losing a trace's text, not leaking it. Retrieved chunk text is never sent.
 
@@ -241,6 +244,12 @@ If you set up your virtualenv before tracing was added, run `pip install -U -r r
 
 ```bash
 pytest              # unit + API contract tests — fully mocked, no network, no credentials
+```
+
+```bash
+npm --prefix web run lint
+npm --prefix web run typecheck
+npm --prefix web run test -- --run   # web UI unit tests (Vitest), once rather than in watch mode
 ```
 
 ```bash
@@ -283,12 +292,14 @@ A 👎 on an answer is a lead for a new golden case, not a case itself. The loop
 
 ## CI
 
-`.github/workflows/ci.yml` runs two jobs on every push and PR to `main`:
+`.github/workflows/ci.yml` runs four jobs on every push and PR to `main`:
 
 1. **`unit-tests`** — `pytest tests/`, no credentials needed
 2. **`eval`** — gated behind the first job: downloads the corpus, builds the vector store, runs `pytest eval/`
+3. **`web`** — on Node.js 22, `npm ci`, then lint, typecheck, the Vitest suite and a production build of `web/`
+4. **`docker`** — builds the image (`docker build`, with the commit SHA as `GIT_SHA`) to catch a broken `Dockerfile`; nothing is pushed
 
-The eval job needs three repository secrets (**Settings → Secrets and variables → Actions**): `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_REGION`. Repository secrets are encrypted, kept out of git history, and masked in logs — unlike a committed `.env`, which is why credentials live there and not in the repo.
+The eval job needs three repository secrets (**Settings → Secrets and variables → Actions**): `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_REGION`. Three more are optional: set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` to record each eval run as a Langfuse dataset run, and `LANGFUSE_HOST` if your project is not on the default `https://cloud.langfuse.com`. Without them the eval runs untraced. Repository secrets are encrypted, kept out of git history, and masked in logs — unlike a committed `.env`, which is why credentials live there and not in the repo.
 
 Note that CI rebuilds the index from scratch on every run and makes real Bedrock calls, so each run takes about 10 minutes and costs real money.
 
