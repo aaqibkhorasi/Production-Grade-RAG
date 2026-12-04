@@ -16,7 +16,7 @@ export const PROGRESS_LABELS: Record<string, string> = {
 };
 
 export const FOOTER =
-  "Informational only — verify against the cited sources. Don't include personal or account details.";
+  "Educational and informational use only — verify against the cited sources. Don't include personal or account details.";
 
 export const ERROR_MESSAGE = "Something went wrong reaching the assistant.";
 
@@ -28,11 +28,11 @@ export type DisclaimerItem = {
   links?: { label: string; href: string }[];
 };
 
-/** README "Informational use only" section (README.md lines 17–23). */
+/** README "Educational and informational use only" section. Keep the two in step. */
 export const DISCLAIMER: { heading: string; lead: string; items: DisclaimerItem[] } = {
-  heading: "Informational use only",
+  heading: "Educational and informational use only",
   lead:
-    "This is a portfolio demonstration of RAG engineering, not a compliance tool. Do not rely on its output for any lending, legal, financial or business decision.",
+    "This project is for educational and informational purposes only. It is a portfolio demonstration of RAG engineering, not a compliance tool. Do not rely on its output for any lending, legal, financial or business decision.",
   items: [
     {
       lead: "It will be wrong sometimes.",
@@ -42,7 +42,7 @@ export const DISCLAIMER: { heading: string; lead: string; items: DisclaimerItem[
     {
       lead: "The corpus goes stale.",
       text:
-        "Sources are pinned to specific document revisions in ingestion/manifest.py. When the SBA republishes a notice or SOP, this system keeps answering from the old one and will not tell you.",
+        "The source documents are fixed copies stored in data/raw/: SOP 50 10 8.1 (effective 2026-10-01), 13 CFR Part 121 as published on 2026-09-22, and the FY 2026 7(a) fee notice. When the SBA republishes a notice or SOP, or Part 121 is amended, this system keeps answering from the old text and will not tell you.",
     },
     {
       lead: "Nothing here is advice.",
@@ -52,16 +52,17 @@ export const DISCLAIMER: { heading: string; lead: string; items: DisclaimerItem[
     {
       lead: "Always verify against the primary source.",
       text:
-        "Every answer cites the document and paragraph it came from precisely so you can check it. Check it. The authoritative texts are published by the U.S. Small Business Administration and on eCFR.",
+        "Every answer cites the document and paragraph it came from precisely so you can check it. Check it. The SBA's documents are published by the U.S. Small Business Administration. For regulations, eCFR is up to date but is not the official legal edition; the official Code of Federal Regulations is on GovInfo.",
       links: [
         { label: "U.S. Small Business Administration", href: "https://www.sba.gov" },
         { label: "eCFR", href: "https://www.ecfr.gov" },
+        { label: "GovInfo", href: "https://www.govinfo.gov/app/collection/cfr" },
       ],
     },
     {
       lead: "Not affiliated with the SBA.",
       text:
-        "This is an independent project. It is not endorsed by, sponsored by, or connected to the Small Business Administration or any government agency. The source documents it indexes are public U.S. government works.",
+        "This is an independent project. It is not endorsed by, sponsored by, or connected to the Small Business Administration or any government agency. The source documents it indexes are public-domain U.S. government works, included unmodified for reference; this project claims no rights in them.",
     },
   ],
 };
