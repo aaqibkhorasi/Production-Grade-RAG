@@ -48,7 +48,9 @@ def test_mask_text_returns_guardrail_output_when_intervened():
     call = c.calls[0]
     assert call["guardrailIdentifier"] == "gr-123"
     assert call["guardrailVersion"] == "1"
-    assert call["source"] == "INPUT"
+    # The guardrail anonymizes only on the OUTPUT side; on INPUT it returns NONE
+    # and leaves names untouched (verified against the real guardrail).
+    assert call["source"] == "OUTPUT"
     assert call["content"] == [{"text": {"text": "I'm Jane"}}]
 
 
