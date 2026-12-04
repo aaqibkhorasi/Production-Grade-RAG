@@ -44,8 +44,13 @@ vectorstore/
 # Candidate golden cases exported from feedback -- reviewed, then merged by hand
 eval/candidates.json
 
-# Raw corpus documents -- fetched via a download script, not committed
-data/raw/
+# Raw corpus documents. The three sources the index and eval scores were built
+# from are committed (public-domain U.S. government works); eCFR blocks CI
+# runners, and its "current" URL drifts. Anything else dropped here stays local.
+data/raw/*
+!data/raw/sop_50_10_8_1.docx
+!data/raw/cfr_121_affiliation.html
+!data/raw/notice_7a_fees_fy2026.pdf
 
 # Logs
 *.log

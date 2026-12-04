@@ -4,7 +4,7 @@ A retrieval-augmented question answering system over U.S. Small Business Adminis
 
 Ask a question like *"What is the minimum equity injection for a change of ownership?"* and the system answers from the actual regulations — and shows you the exact source paragraphs it drew from. If the corpus does not contain the answer, it declines instead of guessing.
 
-The corpus is three real SBA source documents, fetched from their official URLs at build time:
+The corpus is three real source documents, stored in `data/raw/` exactly as downloaded from their official URLs:
 
 | Document | Type | Covers |
 | --- | --- | --- |
@@ -143,7 +143,7 @@ AWS_REGION=us-east-1
 ### 3. Build the index
 
 ```bash
-python -m ingestion.download_corpus     # fetches into data/raw/ (gitignored)
+python -m ingestion.download_corpus     # no-op: the documents are already in data/raw/
 python -m ingestion.orchestrator        # chunks, embeds and writes chroma_db/
 ```
 
@@ -314,10 +314,10 @@ Note that CI rebuilds the index from scratch on every run and makes real Bedrock
 - **The reranker confuses neighbouring loan programmes.** Asked about a short-term 7(a) loan, it ranks "Upfront Fee for 7(a) WCP Loans" above the rule that answers the question: both chunks discuss 7(a) loans, maturity bands and a 0.25% rate. This is the cause of the remaining Contextual Relevancy failures, and no filtering rule reaches it — filtering removes chunks, it cannot reorder them, and here the problem is the top-ranked one. A stronger reranker or query rewriting that names the programme is the untried lever.
 - **The golden set is too small to resolve small changes.** 22 cases judged by a sampled LLM cannot distinguish a two- or three-case difference from noise, which is the honest limit on every measurement in this repo. More cases would buy more than more tuning.
 - **The BM25 index is per-process and in-memory.** It rebuilds on first use after ingestion invalidates it, which does not survive horizontal scaling.
-- **Corpus URLs are pinned to specific document revisions.** When the SBA publishes a new SOP, `ingestion/manifest.py` needs updating.
+- **The corpus is a fixed snapshot.** The documents in `data/raw/` are the revisions the index and every measurement in this repo were built from, and they do not update themselves. To move to a newer SOP, notice or CFR revision, update the URL and `effective_date` in `ingestion/manifest.py`, delete the old file from `data/raw/`, run `python -m ingestion.download_corpus` and `python -m ingestion.orchestrator`, re-run `pytest eval/`, and commit the new file.
 
 ## License
 
 [MIT](LICENSE) — Copyright (c) 2026 Aaqib Khorasi.
 
-The SBA and eCFR documents this project downloads are works of the U.S. federal government and are in the public domain. They are fetched at build time and are not redistributed in this repository.
+The SBA and eCFR documents in `data/raw/` are works of the U.S. federal government and are in the public domain (17 U.S.C. § 105); the MIT license covers this project's code, not them. They are included unmodified so every build indexes the same revisions — eCFR serves bot-check pages to automated downloads, and its URL always points at the current text. Originals: [SBA SOP 50 10 8.1](https://legacy.sba.gov/sites/default/files/2026-08/SOP%2050%2010%208.1%20effective%2010.1.2026_0.docx), [13 CFR Part 121 on eCFR](https://www.ecfr.gov/current/title-13/chapter-I/part-121), and the [FY 2026 7(a) fee notice](https://legacy.sba.gov/sites/default/files/2025-08/Info%20Notice%20-%207(a)%20Fees%20FY%202026%20(FINAL%208-28-25).pdf) on SBA.gov.
