@@ -24,9 +24,20 @@ The corpus is three real source documents, stored in `data/raw/` exactly as down
 
 ## What it looks like
 
-<img src="docs/diagrams/ui-screenshot.png" alt="The chat UI answering a question about equity injection, with its sources expanded" width="620">
+<img src="docs/diagrams/ui-screenshot.png" alt="The chat UI answering a question about the minimum equity injection: a direct answer, a Verified badge with its reasons, and five numbered source cards from SBA SOP 50 10 8.1 with links to the official document" width="760">
 
-An example answer. Every claim traces to a source panel, and expanding one shows the heading path it came from — `Section B > Chapter 2: 7(a) Small & SBA Express > Credit Standards > Underwriting` — followed by the regulation text verbatim. That path is carried in the chunk itself, which is what lets both the retriever and the reader locate a claim inside an 900,000-character document.
+A real answer from the running app. The badge says the answer was checked against its sources, and "why?" says against how many and from which document. Each numbered card shows the document, the section it came from, its effective date and an excerpt, and links to the official text. The section path (`SBA 7(a) and 504 Business Loan Requirements > …`) comes from the document's own headings, so a claim can be traced inside a 900,000-character SOP.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/diagrams/ui-welcome.png" alt="Welcome screen listing the three indexed documents with their effective dates, and four example questions"></td>
+<td width="50%"><img src="docs/diagrams/ui-decline.png" alt="An off-topic question answered with a 'Not covered in these documents' card and two suggested questions instead of a generated answer"></td>
+</tr>
+<tr>
+<td>The first screen names the documents it answers from and offers example questions. Chats are saved in the browser and listed in the sidebar.</td>
+<td>A question the documents don't cover gets a distinct "Not covered" card and suggested questions — never a guessed answer.</td>
+</tr>
+</table>
 
 ## Why this project exists
 
@@ -295,7 +306,7 @@ A 👎 on an answer is a lead for a new golden case, not a case itself. The loop
 `.github/workflows/ci.yml` runs four jobs on every push and PR to `main`:
 
 1. **`unit-tests`** — `pytest tests/`, no credentials needed
-2. **`eval`** — gated behind the first job: downloads the corpus, builds the vector store, runs `pytest eval/`
+2. **`eval`** — gated behind the first job: builds the vector store from the documents in `data/raw/`, runs `pytest eval/`. Only one eval runs at a time across the repository, because two at once exceed Bedrock's request rate and fail with throttling errors; a newer push to the same pull request cancels the older run
 3. **`web`** — on Node.js 22, `npm ci`, then lint, typecheck, the Vitest suite and a production build of `web/`
 4. **`docker`** — builds the image (`docker build`, with the commit SHA as `GIT_SHA`) to catch a broken `Dockerfile`; nothing is pushed
 
