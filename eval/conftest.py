@@ -12,6 +12,15 @@ from pathlib import Path
 
 import pytest
 
+from config.env import load_env
+
+# `pytest eval/` is an entry point: pick up .env before the eval modules (and
+# the clients they build) read the environment. The offline `pytest` run
+# (tests/) never loads this file.
+load_env()
+
+from eval.tiers import separation  # noqa: E402
+
 METRIC_COLUMNS = ("Faithfulness", "Contextual Precision", "Contextual Relevancy")
 
 
@@ -19,9 +28,9 @@ class MetricRecorder:
     def __init__(self) -> None:
         self.rows: list[dict] = []
 
-    def record(self, case_id: str, metric: str, score: float | None, threshold: float, error: str | None = None) -> None:
+    def record(self, case_id: str, metric: str, score: float | None, threshold: float, error: str | None = None, label: str | None = None) -> None:
         self.rows.append(
-            {"case_id": case_id, "metric": metric, "score": score, "threshold": threshold, "error": error}
+            {"case_id": case_id, "metric": metric, "score": score, "threshold": threshold, "error": error, "label": label}
         )
 
 
@@ -56,12 +65,14 @@ def _render(rows: list[dict]) -> str:
         "gates are groundedness and citing the expected source document, which are",
         "ordinary pytest assertions and fail the run on their own.",
         "",
-        "| Case | " + " | ".join(METRIC_COLUMNS) + " |",
-        "| --- | " + " | ".join("---" for _ in METRIC_COLUMNS) + " |",
+        "| Case | " + " | ".join(METRIC_COLUMNS) + " | Tier (three-tier) |",
+        "| --- | " + " | ".join("---" for _ in METRIC_COLUMNS) + " | --- |",
     ]
     for case_id in sorted(by_case):
         cells = [_cell(by_case[case_id].get(metric)) for metric in METRIC_COLUMNS]
-        lines.append(f"| {case_id} | " + " | ".join(cells) + " |")
+        tier_row = by_case[case_id].get("Tier")
+        tier = (tier_row or {}).get("label") or "–"
+        lines.append(f"| {case_id} | " + " | ".join(cells) + f" | {tier} |")
 
     lines += ["", "| Metric | Below threshold | Mean |", "| --- | --- | --- |"]
     for metric in METRIC_COLUMNS:
@@ -72,6 +83,15 @@ def _render(rows: list[dict]) -> str:
         threshold = next(r["threshold"] for r in rows if r["metric"] == metric)
         below = sum(1 for s in scores if s < threshold)
         lines.append(f"| {metric} | {below} of {len(scores)} | {statistics.mean(scores):.3f} |")
+
+    sep = separation(rows)
+    lines += [
+        "",
+        f"Tier separation (Faithfulness): n={sep['n']}, n_check={sep['n_check']}, "
+        f"below_total={sep['below_total']}, below_check={sep['below_check']}, "
+        f"expected_check={sep['expected_check']:.2f}, margin={sep['margin']:.2f}, "
+        f"passes={sep['passes']}",
+    ]
 
     errors = [r for r in rows if r["error"]]
     if errors:

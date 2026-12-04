@@ -8,6 +8,7 @@ class ManifestEntry:
     file_type: str  # "docx" | "pdf" | "html"
     effective_date: str  # ISO 8601 date
     program: str  # "core" | "7(a)" | "504" | "affiliation"
+    title: str  # human-readable document name shown on citations
     # Floor for extracted text length, set well below what each source actually
     # yields. A fetch that returns a bot-check page or a parse that stops
     # recognising the markup still "succeeds" and produces a few junk chunks,
@@ -26,6 +27,7 @@ CORPUS_MANIFEST: list[ManifestEntry] = [
         file_type="docx",
         effective_date="2026-10-01",
         program="core",
+        title="SBA SOP 50 10 8.1",
         min_chars=100_000,
     ),
     ManifestEntry(
@@ -34,6 +36,7 @@ CORPUS_MANIFEST: list[ManifestEntry] = [
         file_type="html",
         effective_date="2026-09-22",
         program="affiliation",
+        title="13 CFR Part 121 — Small Business Size Regulations",
         min_chars=50_000,
     ),
     ManifestEntry(
@@ -45,6 +48,11 @@ CORPUS_MANIFEST: list[ManifestEntry] = [
         file_type="pdf",
         effective_date="2025-08-28",
         program="7(a)",
+        title="SBA 7(a) Fee Notice, FY 2026",
         min_chars=5_000,
     ),
 ]
+
+
+def entry_for(source_doc: str) -> ManifestEntry | None:
+    return next((e for e in CORPUS_MANIFEST if e.filename == source_doc), None)

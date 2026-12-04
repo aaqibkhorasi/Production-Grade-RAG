@@ -4,6 +4,8 @@ Four numbers describe an answer's quality here. One of them fails the build; thr
 
 The golden set is `eval/golden_qa.json`: 22 hand-written cases, 18 answerable and 4 that must be declined. Each answerable case carries the question, a reference answer, and the source document the answer should cite.
 
+The set can grow from real use. Thumbs-down feedback is scored in Langfuse; the owner reviews those traces, adds the useful ones to a `feedback-candidates` dataset with a hand-written expected answer, and `scripts/export_feedback_cases.py` turns them into candidates in the same format. Nothing is added to the golden set automatically: a person reads each candidate and merges it by hand, so the reference answers stay human-written.
+
 ## `grounded` — the one that gates the build
 
 This is not a DeepEval metric. It is a boolean the pipeline produces, and it is the only signal that can fail CI. Two independent checks must pass.
@@ -172,3 +174,50 @@ So most of the instability documented earlier was configuration, not an inherent
 - **Two runs is a small sample.** It is enough to show the spread collapsed, not enough to put a number on what remains.
 
 The practical consequence is that changes previously dismissed as "inside the noise" — cross-source filtering in particular — are now worth re-measuring, because the instrument they were measured with was miscalibrated.
+
+## Confidence labels — does "Check sources" mean anything?
+
+The app labels each answer `strong` or `check_sources` from retrieval signals: one source document and a clearly best passage (runner-up at or below 0.95 of the top rerank score) is `strong`, anything else is `check_sources`. The label is only worth showing if the answers it flags are actually weaker. The eval records each answerable case's tier next to its Faithfulness score, and the report ends with a separation line.
+
+**The rule, fixed before the runs.** Among cases with a Faithfulness score, let `below_total` be those under 0.7 and `n_check` those labelled `check_sources`. If tiers carried no information, `check_sources` would hold `expected_check = below_total × n_check / n` of the weak answers. Three tiers ship only if `below_check - expected_check >= 3`, in both of two runs. `FLATNESS_RATIO` was not tuned on these results.
+
+Two consecutive runs (identical code and index, judge at `temperature=0`):
+
+| Case | Faithfulness (run 1 / run 2) | Tier |
+| --- | --- | --- |
+| cfr-01 | 0.43 / 0.43 | check_sources |
+| cfr-02 | 0.91 / 0.91 | strong |
+| cfr-03 | 0.50 / 0.50 | check_sources |
+| cfr-04 | 0.60 / 0.60 | check_sources |
+| notice-01 | 1.00 / 1.00 | check_sources |
+| notice-02 | 1.00 / 1.00 | check_sources |
+| notice-03 | 1.00 / 1.00 | check_sources |
+| notice-04 | 0.67 / 0.67 | check_sources |
+| notice-05 | 1.00 / 1.00 | check_sources |
+| sop-01 | 0.80 / 0.80 | check_sources |
+| sop-02 | 1.00 / 1.00 | strong |
+| sop-03 | 0.80 / 0.80 | strong |
+| sop-04 | 1.00 / 1.00 | strong |
+| sop-05 | 0.33 / 0.33 | strong |
+| sop-06 | 0.83 / 0.83 | check_sources |
+| sop-07 | 0.33 / 0.33 | check_sources |
+| sop-08 | 0.25 / 0.25 | check_sources |
+| sop-09 | 0.50 / 0.50 | check_sources |
+
+| | Run 1 | Run 2 |
+| --- | --- | --- |
+| n | 18 | 18 |
+| n_check | 13 | 13 |
+| below_total | 8 | 8 |
+| below_check | 7 | 7 |
+| expected_check | 5.78 | 5.78 |
+| margin | 1.22 | 1.22 |
+| passes (margin ≥ 3) | no | no |
+
+**Verdict: two tiers.** The margin is 1.22 in both runs, well short of 3, so `THREE_TIERS_ENABLED` is `False` and the app shows a single "Verified" label for grounded answers (and "Not covered" for declines).
+
+**Why.** Seven of the eight weak answers sit under `check_sources`, but so do most of the answers overall (13 of 18), so that is only slightly more than chance would put there. The one weak answer the label did call `strong` (sop-05, 0.33) shows the failure the other way: a single clear passage does not guarantee a faithful answer. Retrieval shape, which is all the tier sees, says little about whether the generated wording stays inside the passage.
+
+**Caveats.** Eighteen answerable cases is small; a margin of 1.22 versus 3 is a clear miss on this set but not a precise estimate of the true effect. The two runs agree because the judge is pinned to `temperature=0`, so they are close to one measurement, not two independent ones. Faithfulness is itself a judge score with known blind spots (see above).
+
+**What the label does not catch.** The known confusion between a WCP (Working Capital Pilot) answer and a standard 7(a) answer is not flagged by the tier: both can come from one document with a clear top passage and be labelled confident while describing the wrong program.

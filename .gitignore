@@ -41,6 +41,9 @@ chroma_db/
 vectorstore/
 *.sqlite3
 
+# Candidate golden cases exported from feedback -- reviewed, then merged by hand
+eval/candidates.json
+
 # Raw corpus documents -- fetched via a download script, not committed
 data/raw/
 
@@ -59,3 +62,7 @@ docker-compose.override.yml
 # OS
 .DS_Store
 Thumbs.db
+
+# Web app
+web/node_modules/
+web/dist/

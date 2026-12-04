@@ -70,6 +70,7 @@ def retrieve(state: QueryState, collection=None) -> QueryState:
 
     retrieved: list[Citation] = []
     top_rerank_score = 0.0
+    kept_scores: list[float] = []
     if candidate_ids:
         fetched = collection.get(ids=candidate_ids, include=["documents", "metadatas"])
         candidates = [
@@ -104,21 +105,25 @@ def retrieve(state: QueryState, collection=None) -> QueryState:
                 for c in top_candidates
                 if c["metadata"]["source_doc"] == primary_source or c["score"] >= tie_floor
             ]
+        # reranked is score-descending and filtering preserves order.
+        kept_scores = [c["score"] for c in top_candidates]
         retrieved = [
             Citation(
                 source_doc=c["metadata"]["source_doc"],
                 effective_date=c["metadata"]["effective_date"],
                 program=c["metadata"]["program"],
                 chunk_text=c["text"],
+                # Absent on chunks indexed before the field existed.
+                heading_path=c["metadata"].get("heading_path", ""),
             )
             for c in top_candidates
         ]
 
     duration_ms = (time.perf_counter() - start) * 1000
     logger.info(
-        "retrieve: question=%r vector_candidates=%d bm25_candidates=%d union_candidates=%d "
+        "retrieve: question_chars=%d vector_candidates=%d bm25_candidates=%d union_candidates=%d "
         "chunks_retrieved=%d top_rerank_score=%.4f duration_ms=%.1f",
-        question,
+        len(question),
         len(vector_ids),
         len(bm25_ids),
         len(candidate_ids),
@@ -126,4 +131,9 @@ def retrieve(state: QueryState, collection=None) -> QueryState:
         top_rerank_score,
         duration_ms,
     )
-    return {**state, "retrieved_chunks": retrieved, "top_rerank_score": top_rerank_score}
+    return {
+        **state,
+        "retrieved_chunks": retrieved,
+        "top_rerank_score": top_rerank_score,
+        "kept_scores": kept_scores,
+    }

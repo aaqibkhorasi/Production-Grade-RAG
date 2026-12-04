@@ -1,6 +1,5 @@
 fastapi
 uvicorn[standard]
-streamlit
 requests
 pydantic
 langgraph
@@ -19,6 +18,9 @@ pyyaml
 python-dotenv
 pytest
 httpx
+# Tracing (pipeline/observability.py). Pinned: the tracer is written against
+# this SDK's API (root-observation trace I/O, mask_otel_spans hook).
+langfuse==5.2.0
 
 # Offline RAG quality evaluation (eval/test_golden_qa.py). aiobotocore is
 # required by deepeval's AmazonBedrockModel judge, not used elsewhere.

@@ -61,10 +61,17 @@ from deepeval.metrics import ContextualPrecisionMetric, ContextualRelevancyMetri
 from deepeval.models import AmazonBedrockModel
 from deepeval.test_case import LLMTestCase
 
-from pipeline.graph import run_query
+from eval.tiers import raw_tier
+from pipeline.observability import eval_run_name, record_eval_case, record_query, start_trace, sync_dataset
+from pipeline.runner import QueryRun, execute, new_trace_id
 
 GOLDEN_SET_PATH = Path(__file__).resolve().parent / "golden_qa.json"
 QUALITY_THRESHOLD = 0.7
+METRIC_SCORE_NAMES = {
+    "Faithfulness": "faithfulness",
+    "Contextual Precision": "contextual_precision",
+    "Contextual Relevancy": "contextual_relevancy",
+}
 
 GOLDEN_SET = json.loads(GOLDEN_SET_PATH.read_text())
 ANSWERABLE_CASES = [c for c in GOLDEN_SET if c["category"] == "answerable"]
@@ -117,33 +124,74 @@ def _tracked_metrics(judge_model):
     ]
 
 
+@pytest.fixture(scope="session")
+def run_name() -> str:
+    return eval_run_name()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def golden_dataset():
+    """Upsert the golden set into Langfuse once per session (no-op without keys)."""
+    sync_dataset(GOLDEN_SET)
+
+
+def _run_traced(question: str) -> tuple[QueryRun, str]:
+    """Run one question through the traced pipeline; returns (run, trace_id)."""
+    run = QueryRun(trace_id=new_trace_id(), question=question, history=[])
+    handle = start_trace(run.trace_id)
+    for _node in execute(run, handle):
+        pass
+    # Masking can be slow; the eval has no response to hurry, so do it inline.
+    record_query(run, handle)
+    return run, run.trace_id
+
+
 @pytest.mark.parametrize("case", ANSWERABLE_CASES, ids=[c["id"] for c in ANSWERABLE_CASES])
-def test_answerable_case_is_grounded_and_cites_expected_source(case, judge_model, metric_recorder):
-    result = run_query(case["question"])
+def test_answerable_case_is_grounded_and_cites_expected_source(case, judge_model, metric_recorder, run_name):
+    run, trace_id = _run_traced(case["question"])
+    result = run.state
     citations = result.get("citations", [])
     cited_source_docs = [c["source_doc"] for c in citations]
     contexts = [c["chunk_text"] for c in citations]
+    scores: dict[str, float | None] = {
+        "grounded": 1.0 if result.get("grounded") else 0.0,
+        "cited_expected_source": 1.0 if case["expected_source_doc"] in cited_source_docs else 0.0,
+    }
+    # Scores are recorded in a finally, so a hard-gate failure still reaches
+    # Langfuse and a Langfuse problem (helpers never raise) cannot change the
+    # outcome of the assertions.
+    try:
+        assert result["grounded"], f"{case['id']}: expected a grounded answer"
+        assert case["expected_source_doc"] in cited_source_docs, (
+            f"{case['id']}: expected a citation from {case['expected_source_doc']}, got {cited_source_docs}"
+        )
 
-    assert result["grounded"], f"{case['id']}: expected a grounded answer"
-    assert case["expected_source_doc"] in cited_source_docs, (
-        f"{case['id']}: expected a citation from {case['expected_source_doc']}, got {cited_source_docs}"
-    )
+        # The raw three-tier split, so the report's separation line stays
+        # meaningful while the app ships two tiers.
+        metric_recorder.record(case["id"], "Tier", None, 0, label=raw_tier(result))
 
-    test_case = LLMTestCase(
-        input=case["question"],
-        actual_output=result["answer"],
-        expected_output=case["reference_answer"],
-        retrieval_context=contexts or [""],
-    )
-    for metric in _tracked_metrics(judge_model):
-        # A judge that fails every attempt is recorded and skipped, exactly as a
-        # low score would be. These are tracked signals; nothing here fails the
-        # run, and a judge-tooling crash must not either.
-        score, error = _measure(metric, test_case)
-        metric_recorder.record(case["id"], metric.__name__, score, QUALITY_THRESHOLD, error=error)
+        test_case = LLMTestCase(
+            input=case["question"],
+            actual_output=result["answer"],
+            expected_output=case["reference_answer"],
+            retrieval_context=contexts or [""],
+        )
+        for metric in _tracked_metrics(judge_model):
+            # A judge that fails every attempt is recorded and skipped, exactly as a
+            # low score would be. These are tracked signals; nothing here fails the
+            # run, and a judge-tooling crash must not either.
+            score, error = _measure(metric, test_case)
+            metric_recorder.record(case["id"], metric.__name__, score, QUALITY_THRESHOLD, error=error)
+            scores[METRIC_SCORE_NAMES[metric.__name__]] = score
+    finally:
+        record_eval_case(case["id"], trace_id, run_name, scores)
 
 
 @pytest.mark.parametrize("case", DECLINE_CASES, ids=[c["id"] for c in DECLINE_CASES])
-def test_should_decline_case_is_not_grounded(case):
-    result = run_query(case["question"])
-    assert result["grounded"] is False, f"{case['id']}: expected a decline, but grounded={result['grounded']}"
+def test_should_decline_case_is_not_grounded(case, run_name):
+    run, trace_id = _run_traced(case["question"])
+    grounded = run.state.get("grounded")
+    try:
+        assert grounded is False, f"{case['id']}: expected a decline, but grounded={grounded}"
+    finally:
+        record_eval_case(case["id"], trace_id, run_name, {"grounded": 1.0 if grounded else 0.0})

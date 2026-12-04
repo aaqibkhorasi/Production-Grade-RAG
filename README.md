@@ -22,6 +22,12 @@ The corpus is three real SBA source documents, fetched from their official URLs 
 > - **Always verify against the primary source.** Every answer cites the document and paragraph it came from precisely so you can check it. Check it. The authoritative texts are published by the [U.S. Small Business Administration](https://www.sba.gov) and on [eCFR](https://www.ecfr.gov).
 > - **Not affiliated with the SBA.** This is an independent project. It is not endorsed by, sponsored by, or connected to the Small Business Administration or any government agency. The source documents it indexes are public U.S. government works.
 
+## What it looks like
+
+<img src="docs/diagrams/ui-screenshot.png" alt="The chat UI answering a question about equity injection, with its sources expanded" width="620">
+
+An example answer. Every claim traces to a source panel, and expanding one shows the heading path it came from — `Section B > Chapter 2: 7(a) Small & SBA Express > Credit Standards > Underwriting` — followed by the regulation text verbatim. That path is carried in the chunk itself, which is what lets both the retriever and the reader locate a claim inside an 900,000-character document.
+
 ## Why this project exists
 
 Most RAG demos stop at "embed some text, stuff it in a prompt." The interesting problems start after that: knowing when *not* to answer, proving the answer came from the source, and catching quality regressions before they ship. This repo is built around those three concerns.
@@ -64,7 +70,7 @@ question ─▶ retrieve ─▶ grounding_gate ─▶ generate ─▶ grounding_
 | Ingestion | `ingestion/` | Download, parse, chunk, embed, upsert to Chroma |
 | Pipeline | `pipeline/` | The LangGraph nodes and retrieval logic |
 | API | `api/` | FastAPI service with Pydantic request/response schemas |
-| UI | `ui/` | Streamlit app — a pure HTTP client, no pipeline logic |
+| UI | `web/` | React app (Vite) — a pure HTTP client, no pipeline logic; FastAPI serves its build at `/` |
 | Config | `config/` | Prompts in version-controlled YAML, provider settings |
 | Tests | `tests/` | Unit and contract tests, fully mocked (no network) |
 | Eval | `eval/` | DeepEval golden set suite |
@@ -88,12 +94,15 @@ Both diagrams are editable — the `.drawio` sources live alongside the exports 
 ## Prerequisites
 
 - **Python 3.11** (the version CI runs)
+- **Node.js 22** (the version CI and the Docker build use) to build or develop the web UI
 - **An AWS account with Amazon Bedrock access.** Reranking always calls Bedrock regardless of which provider you pick for chat and embeddings, so AWS credentials are required either way.
 - Bedrock **model access granted** in your region for:
   - `cohere.rerank-v3-5:0` (reranking)
   - `amazon.titan-embed-text-v2:0` (embeddings)
   - `us.anthropic.claude-haiku-4-5-20251001-v1:0` (generation)
-- An IAM identity with `bedrock:Rerank` and `bedrock:InvokeModel`
+- An IAM identity with `bedrock:Rerank`, `bedrock:InvokeModel` and `bedrock:ApplyGuardrail`
+
+**PII masking (one-time setup).** Text sent to tracing is masked with a Bedrock Guardrail. Whoever deploys the app runs `python scripts/create_guardrail.py` once (it reads AWS credentials from `.env` or your shell) and copies the printed `PII_GUARDRAIL_ID` and `PII_GUARDRAIL_VERSION` into `.env`. Confirm current Guardrails pricing on the official Amazon Bedrock pricing page before running it. If masking fails for any reason, the text is replaced with `[redaction unavailable]` rather than sent raw.
 
 Model access is granted per-region in the Bedrock console and is not enabled by default — if you skip this step, the first query fails with an access-denied error.
 
@@ -129,17 +138,13 @@ AWS_REGION=us-east-1
 
 `.env` is gitignored. Never commit real credentials.
 
+`.env` is read by the entry points — the API on startup, the ingestion and `scripts/` commands, and `pytest eval/` — not when a module is imported. Variables already set in your shell take precedence. The offline `pytest` run never reads it, and `tests/conftest.py` also clears any `LANGFUSE_*` / `PII_*` variables in your shell, so unit tests cannot trace to a real project or call the Guardrail.
+
 ### 3. Build the index
 
 ```bash
 python -m ingestion.download_corpus     # fetches into data/raw/ (gitignored)
-
-python -c "
-import logging
-logging.basicConfig(level=logging.INFO, format='%(name)s %(levelname)s %(message)s')
-from ingestion.orchestrator import run_ingestion
-run_ingestion()
-"
+python -m ingestion.orchestrator        # chunks, embeds and writes chroma_db/
 ```
 
 This costs a few cents in embedding calls and takes roughly a minute. Expect output close to:
@@ -155,17 +160,22 @@ Ingestion fails loudly if a source extracts far less text than expected, rather 
 
 ### 4. Run
 
-Two terminals, with the virtualenv active in both:
+One process, with the virtualenv active. Build the web app once, then start the API, which serves it:
 
 ```bash
-uvicorn api.main:app --reload       # API on http://localhost:8000
+npm --prefix web ci && npm --prefix web run build
+uvicorn api.main:app --reload       # app + API on http://localhost:8000
 ```
+
+Open <http://localhost:8000> and ask something like *"What is the SBA upfront guaranty fee for a $5 million 7(a) loan?"*
+
+For UI development, run the Vite dev server alongside the API for hot reload:
 
 ```bash
-streamlit run ui/app.py             # UI on http://localhost:8501
+npm --prefix web run dev            # UI on http://localhost:5173
 ```
 
-Open <http://localhost:8501> and ask something like *"What is the SBA upfront guaranty fee for a $5 million 7(a) loan?"*
+The dev server proxies `/query`, `/feedback`, `/meta` and `/health` to the API on port 8000, so keep `uvicorn` running in another terminal.
 
 ### Or with Docker
 
@@ -174,15 +184,18 @@ cp .env.example .env    # edit it as above first
 docker compose up --build
 ```
 
-Same ports. `chroma_db/` and `data/` are bind-mounted, so an index you built on the host is reused — if you have not built one yet, call `POST /ingest` once the API is up.
+One `app` service on <http://localhost:8000>, built from a multi-stage `Dockerfile` that compiles the web app and serves it from FastAPI. Pass `--build-arg GIT_SHA=$(git rev-parse HEAD)` to `docker build` to tag traces with the commit; it defaults to `unknown`. `chroma_db/` and `data/` are bind-mounted, so an index you built on the host is reused — if you have not built one yet, call `POST /ingest` once the API is up.
 
 ## API
 
 | Endpoint | Method | Purpose |
 | --- | --- | --- |
-| `/query` | POST | Ask a question, get answer + citations + grounded flag |
-| `/query/stream` | POST | Same, delivered as Server-Sent Events |
+| `/query` | POST | Ask a question, get answer + citations + grounded flag + confidence + `trace_id` |
+| `/query/stream` | POST | Same, delivered as Server-Sent Events (`progress`, `citations`, `token`, `grounded`, `confidence`, `trace`, `done`) |
 | `/ingest` | POST | Rebuild the index from `data/raw/` |
+| `/health` | GET | Liveness plus whether the index is loaded |
+| `/meta` | GET | Corpus sources and app metadata shown in the UI |
+| `/feedback` | POST | Record a thumbs up/down on an answer |
 
 ```bash
 curl -X POST http://localhost:8000/query \
@@ -209,10 +222,34 @@ Interactive docs are at <http://localhost:8000/docs>.
 
 **On `/query/stream`:** it is a progressive *replay*, not live token generation. The full graph — including the grounding check — completes server-side before the first token is sent. This is deliberate: it means the endpoint can never show text that the grounding check has not already approved. You trade first-token latency for the guarantee that nothing unverified ever reaches the screen.
 
+## Observability & privacy
+
+Every query can be traced in [Langfuse](https://langfuse.com): one trace per question, with how long each pipeline step took (retrieve, grounding gate, generate, grounding check — recorded as `node_durations_ms` in the trace metadata, not as separate spans), token usage per model call, and a little metadata (grounded or not, confidence tier, rerank scores, source documents, git SHA). Thumbs-up/down feedback from the chat UI lands on the same trace as a score, with its reason. Tracing is off unless `LANGFUSE_PUBLIC_KEY` is set, and it happens after the response is sent, so it never slows an answer down.
+
+**What is masked, and how.** Questions, answers and feedback comments are free text, so they are masked before they leave the process: first by a Bedrock Guardrail that detects personal data (names, EINs, account numbers and so on), then by a regex pass that catches what it missed. If the Guardrail can't be reached the text is replaced with `[redaction unavailable]` rather than sent as-is, so the failure mode is losing a trace's text, not leaking it. Retrieved chunk text is never sent.
+
+**There is no safety net behind this.** The free Langfuse tier has no automatic data deletion, so masking is the control. It is good, not perfect, which is why the About dialog asks users not to type personal details.
+
+| Variable | Purpose |
+|---|---|
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Enable tracing. Leave unset to disable it. |
+| `LANGFUSE_HOST` | Langfuse endpoint (cloud region or self-hosted URL). |
+| `LANGFUSE_TRACING_ENVIRONMENT` | Label for the environment; `ci` is the only value that allows masking to be off. |
+| `PII_GUARDRAIL_ID`, `PII_GUARDRAIL_VERSION` | The Bedrock Guardrail used for masking. |
+| `PII_MASKING` | Set to `off` to skip masking. The API refuses to start with it off unless `LANGFUSE_TRACING_ENVIRONMENT=ci`. |
+
+If you set up your virtualenv before tracing was added, run `pip install -U -r requirements.txt` so the OpenTelemetry packages move to the versions Langfuse needs.
+
 ## Testing
 
 ```bash
 pytest              # unit + API contract tests — fully mocked, no network, no credentials
+```
+
+```bash
+npm --prefix web run lint
+npm --prefix web run typecheck
+npm --prefix web run test -- --run   # web UI unit tests (Vitest), once rather than in watch mode
 ```
 
 ```bash
@@ -244,14 +281,25 @@ Contextual Relevancy improved sharply, Contextual Precision is effectively solve
 
 **The judge is pinned to `temperature=0`.** DeepEval sends `inferenceConfig={**generation_kwargs}` and defaults that to `{}`, so left alone the grader samples at the model's default temperature and its own noise gets attributed to the code under test. Pinned, two consecutive runs score **17 of 18 cases identically** — which is what makes the movements above readable as results rather than as sampling.
 
+### Turning feedback into test cases
+
+A 👎 on an answer is a lead for a new golden case, not a case itself. The loop is manual on purpose:
+
+1. In Langfuse, filter traces by a low `user_feedback` score and read the ones worth keeping.
+2. Add each useful trace to a dataset named `feedback-candidates`, and write the expected answer yourself. Set the item metadata `expected_source_doc` (the document the answer should cite) and `category` (`answerable` or `should_decline`; it defaults to `answerable`).
+3. Run `python scripts/export_feedback_cases.py`. It writes `eval/candidates.json` in the `golden_qa.json` format and skips, with a warning naming only the item id, any item with no question, an unknown category, or (for answerable cases) no expected answer or source document. A `should_decline` item needs neither: its `reference_answer` is `null` unless you wrote one. It exits non-zero if Langfuse isn't configured.
+4. Review the candidates and merge the good ones into `eval/golden_qa.json` by hand. The script never writes that file.
+
 ## CI
 
-`.github/workflows/ci.yml` runs two jobs on every push and PR to `main`:
+`.github/workflows/ci.yml` runs four jobs on every push and PR to `main`:
 
 1. **`unit-tests`** — `pytest tests/`, no credentials needed
 2. **`eval`** — gated behind the first job: downloads the corpus, builds the vector store, runs `pytest eval/`
+3. **`web`** — on Node.js 22, `npm ci`, then lint, typecheck, the Vitest suite and a production build of `web/`
+4. **`docker`** — builds the image (`docker build`, with the commit SHA as `GIT_SHA`) to catch a broken `Dockerfile`; nothing is pushed
 
-The eval job needs three repository secrets (**Settings → Secrets and variables → Actions**): `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_REGION`. Repository secrets are encrypted, kept out of git history, and masked in logs — unlike a committed `.env`, which is why credentials live there and not in the repo.
+The eval job needs three repository secrets (**Settings → Secrets and variables → Actions**): `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_REGION`. Three more are optional: set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` to record each eval run as a Langfuse dataset run, and `LANGFUSE_HOST` if your project is not on the default `https://cloud.langfuse.com`. Without them the eval runs untraced. Repository secrets are encrypted, kept out of git history, and masked in logs — unlike a committed `.env`, which is why credentials live there and not in the repo.
 
 Note that CI rebuilds the index from scratch on every run and makes real Bedrock calls, so each run takes about 10 minutes and costs real money.
 

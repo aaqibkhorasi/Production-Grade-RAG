@@ -15,7 +15,7 @@ def test_load_docx_extracts_paragraph_text(tmp_path):
     document.save(str(tmp_path / "sop.docx"))
     entry = ManifestEntry(
         filename="sop.docx", url="https://example.com/sop.docx",
-        file_type="docx", effective_date="2026-10-01", program="core",
+        file_type="docx", effective_date="2026-10-01", program="core", title="Test document",
     )
 
     result = load_document(entry, tmp_path)
@@ -31,7 +31,7 @@ def test_load_pdf_extracts_page_text(tmp_path):
     (tmp_path / "notice.pdf").write_bytes(b"%PDF-fake")
     entry = ManifestEntry(
         filename="notice.pdf", url="https://example.com/notice.pdf",
-        file_type="pdf", effective_date="2025-08-28", program="7(a)",
+        file_type="pdf", effective_date="2025-08-28", program="7(a)", title="Test document",
     )
     fake_page = Mock()
     fake_page.extract_text.return_value = "SBA guaranty fees for FY2026 are reduced."
@@ -51,7 +51,7 @@ def test_load_html_extracts_visible_text(tmp_path):
     )
     entry = ManifestEntry(
         filename="cfr.html", url="https://example.com/cfr.html",
-        file_type="html", effective_date="2026-09-22", program="affiliation",
+        file_type="html", effective_date="2026-09-22", program="affiliation", title="Test document",
     )
 
     result = load_document(entry, tmp_path)
@@ -63,7 +63,7 @@ def test_load_document_raises_on_empty_text(tmp_path):
     (tmp_path / "empty.html").write_text("<html><body></body></html>", encoding="utf-8")
     entry = ManifestEntry(
         filename="empty.html", url="https://example.com/empty.html",
-        file_type="html", effective_date="2026-01-01", program="core",
+        file_type="html", effective_date="2026-01-01", program="core", title="Test document",
     )
 
     try:
@@ -83,7 +83,7 @@ def test_load_document_raises_when_extraction_falls_below_min_chars(tmp_path):
     )
     entry = ManifestEntry(
         filename="blocked.html", url="https://example.com/cfr.html",
-        file_type="html", effective_date="2026-01-01", program="affiliation",
+        file_type="html", effective_date="2026-01-01", program="affiliation", title="Test document",
         min_chars=50_000,
     )
 
@@ -108,7 +108,7 @@ def test_load_html_prefers_the_main_content_container(tmp_path):
     )
     entry = ManifestEntry(
         filename="cfr.html", url="https://example.com/cfr.html",
-        file_type="html", effective_date="2026-01-01", program="affiliation",
+        file_type="html", effective_date="2026-01-01", program="affiliation", title="Test document",
     )
 
     result = load_document(entry, tmp_path)
@@ -128,7 +128,7 @@ def test_load_docx_builds_sections_from_heading_styles(tmp_path):
     document.save(str(tmp_path / "sop.docx"))
     entry = ManifestEntry(
         filename="sop.docx", url="https://example.com/sop.docx",
-        file_type="docx", effective_date="2026-10-01", program="core",
+        file_type="docx", effective_date="2026-10-01", program="core", title="Test document",
     )
 
     result = load_document(entry, tmp_path)
@@ -155,7 +155,7 @@ def test_load_docx_skips_table_of_contents_paragraphs(tmp_path):
     document.save(str(tmp_path / "sop.docx"))
     entry = ManifestEntry(
         filename="sop.docx", url="https://example.com/sop.docx",
-        file_type="docx", effective_date="2026-10-01", program="core",
+        file_type="docx", effective_date="2026-10-01", program="core", title="Test document",
     )
 
     result = load_document(entry, tmp_path)
@@ -174,7 +174,7 @@ def test_load_html_builds_sections_from_heading_tags(tmp_path):
     )
     entry = ManifestEntry(
         filename="cfr.html", url="https://example.com/cfr.html",
-        file_type="html", effective_date="2026-09-22", program="affiliation",
+        file_type="html", effective_date="2026-09-22", program="affiliation", title="Test document",
     )
 
     result = load_document(entry, tmp_path)
@@ -233,7 +233,7 @@ def test_load_pdf_detects_headings_without_markup(tmp_path):
 def entry_for_pdf() -> ManifestEntry:
     return ManifestEntry(
         filename="notice.pdf", url="https://example.com/notice.pdf",
-        file_type="pdf", effective_date="2025-08-28", program="7(a)",
+        file_type="pdf", effective_date="2025-08-28", program="7(a)", title="Test document",
     )
 
 

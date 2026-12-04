@@ -6,6 +6,7 @@ class Citation(TypedDict):
     effective_date: str
     program: str
     chunk_text: str
+    heading_path: str
 
 
 class QueryState(TypedDict, total=False):
@@ -13,7 +14,10 @@ class QueryState(TypedDict, total=False):
     history: list[dict]
     retrieved_chunks: list[Citation]
     top_rerank_score: float
+    kept_scores: list[float]
     gate_passed: bool
     answer: str
     citations: list[Citation]
     grounded: bool
+    # One entry per model call: {name, model, input_tokens, output_tokens}. No text.
+    llm_usage: list[dict]

@@ -35,6 +35,7 @@ class Chunk:
     effective_date: str
     program: str
     chunk_index: int
+    heading_path: str  # first section's path, "" when it has none
 
 
 def _token_count(text: str) -> int:
@@ -84,13 +85,16 @@ def chunk_document(document: Document) -> list[Chunk]:
     sections = document.sections or (Section(heading_path=(), text=document.text),)
 
     texts: list[str] = []
+    heading_paths: list[str] = []  # parallel to texts
     buffer: list[str] = []
+    buffer_heading = ""
     size = 0
 
     def flush() -> None:
         nonlocal buffer, size
         if buffer:
             texts.append("\n\n".join(buffer))
+            heading_paths.append(buffer_heading)
             buffer, size = [], 0
 
     for section in sections:
@@ -104,6 +108,7 @@ def chunk_document(document: Document) -> list[Chunk]:
             flush()
             for piece in _split_section_body(section.text):
                 texts.append(f"{heading}\n\n{piece}" if heading else piece)
+                heading_paths.append(heading)
             continue
         # A section that can stand on its own does, so one provision stays one
         # chunk. Only fragments below that size pack together, and never across
@@ -111,9 +116,12 @@ def chunk_document(document: Document) -> list[Chunk]:
         if body_size >= CHUNK_MIN_STANDALONE_TOKENS:
             flush()
             texts.append(f"{heading}\n\n{section.text}" if heading else section.text)
+            heading_paths.append(heading)
             continue
         if buffer and size + body_size > CHUNK_TARGET_TOKENS:
             flush()
+        if not buffer:
+            buffer_heading = heading
         buffer.append(f"{heading}\n\n{section.text}" if heading else section.text)
         size += body_size
     flush()
@@ -126,6 +134,7 @@ def chunk_document(document: Document) -> list[Chunk]:
             effective_date=document.effective_date,
             program=document.program,
             chunk_index=index,
+            heading_path=heading_paths[index],
         )
         for index, text in enumerate(texts)
     ]
