@@ -58,7 +58,10 @@ def mask_text(text: str, client=None) -> str:
         response = client.apply_guardrail(
             guardrailIdentifier=guardrail_id,
             guardrailVersion=os.getenv("PII_GUARDRAIL_VERSION") or "DRAFT",  # blank counts as unset
-            source="INPUT",
+            # ANONYMIZE in the sensitive-information policy applies to the OUTPUT
+            # side only: sent as INPUT, the guardrail answers NONE and returns the
+            # text untouched. We are masking text, not guarding a prompt, so OUTPUT.
+            source="OUTPUT",
             content=[{"text": {"text": text}}],
         )
         action = response.get("action")
