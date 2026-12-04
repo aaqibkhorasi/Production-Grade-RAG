@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
 
+# A newer push to the same PR cancels the run still in progress for the older
+# one; runs on main are never cancelled.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   unit-tests:
     runs-on: ubuntu-latest
@@ -20,6 +26,12 @@ jobs:
   eval:
     runs-on: ubuntu-latest
     needs: unit-tests
+    # One eval at a time across the whole repository. Each run makes dozens of
+    # Bedrock calls in quick succession; two at once exceed the account's
+    # request rate and fail with ThrottlingException. Others wait their turn.
+    concurrency:
+      group: bedrock-eval
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
