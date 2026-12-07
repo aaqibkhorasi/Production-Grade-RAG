@@ -161,7 +161,7 @@ The fee notice is a PDF with no markup, so its headings are inferred heuristical
 | Contextual Relevancy below threshold / mean | 5 of 20 / 0.735 | 3 of 18 / 0.767 |
 | Sections from the notice | not counted | 13 |
 
-The Faithfulness mean gain is explained by the dropped cases: without notice-04 and mt-02 the baseline mean is about 0.711, against 0.710 for Docling. Relevancy was up on notice-03 (0.70 to 1.00) and marginally on notice-01 (0.67 to 0.70) and notice-02 (0.42 to 0.45); baseline mean without the two dropped cases is about 0.753 against 0.767), but not enough to outweigh two new hard-gate failures and a worse notice-05 (0.25 to 0.17).
+The Faithfulness mean gain is explained by the dropped cases: without notice-04 and mt-02 the baseline mean is about 0.711, against 0.710 for Docling. Relevancy was up on notice-03 (0.70 to 1.00) and marginally on notice-01 (0.67 to 0.70) and notice-02 (0.42 to 0.45); baseline mean without the two dropped cases is about 0.753 against 0.767, but not enough to outweigh two new hard-gate failures and a worse notice-05 (0.25 to 0.17).
 
 **Observed in the Docling output.** The "maturity of 12 months or less (Short-term loans): 0.25%" line sits under the heading "For loans with a maturity that exceeds 12 months, the Upfront Fees are:" — the same mis-filing the heading-splitting fix removed. The manufacturer sentence ("For loans to manufacturers (NAICS sectors 31-33) of $950,000 or less, the upfront fee is 0% (does not apply to MARC loans).") sits as one line at the end of the general "SBA Guaranty Fee (Upfront Fee):" section, with no heading of its own. Docling produced 13 coarse sections. These are the likely cause of the extra declines and the worse notice-05, but that link was not isolated.
 
@@ -209,7 +209,20 @@ Denominators differ because declined cases and judge errors drop out of the trac
 - With 25 cases, a difference of a few cases is within noise (see Known limitations in the README). The `mt-03` fix is the one clear change.
 - This is 25 cases and one run per mode, and the below-threshold counts step at the threshold. Small differences (for example 0.015 in a mean, or one case in a count) are not resolvable.
 
-**Cost.** `on_weak` adds a model call only when the first attempt is weak, so most questions are unchanged. `always` adds a model call to every question, and its eval run took 639 s of pytest wall time against 461 s for `off` and 389 s for `on_weak`. Single-run wall time is noisy (`on_weak` came in under `off`), so the cost difference rests on structure, not on those timings: `always` adds one model call per question, `on_weak` only on weak ones. Rolling back is one environment variable: `REWRITE_MODE=off`. The setting is part of the response cache key.
+**Cost.** Counting Bedrock calls per question from the graph and the tracing code, not from timings:
+
+| Path | Chat model calls | Embeds | Reranks | ApplyGuardrail (tracing on) |
+| --- | --- | --- | --- | --- |
+| `off`, answered | 2 (generate, judge) | 1 | 1 | 2 |
+| `off`, gate decline | 0 | 1 | 1 | 2 |
+| `on_weak`, first attempt fine | 2 | 1 | 1 | 2 |
+| `on_weak`, gate fails, then passes | 3 (rewrite, generate, judge) | 2 | 2 | 3 |
+| `on_weak`, gate fails twice | 1 | 2 | 2 | 3 |
+| `on_weak`, generator reports insufficient context, then retry | up to 4 | 2 | 2 | 3 |
+| `always`, answered | 3 | 1 | 1 | 3 |
+| cache hit | 0 | 0 | 0 | 2 |
+
+So a weak first attempt under `on_weak` costs the rewrite call plus a second embed and rerank, not just one model call, and a rewritten question adds a Guardrail call to mask the search query. `always` adds one chat call to every question. A cache hit makes no chat, embed or rerank call, but while tracing is on it still masks the question and the answer. Single-run wall time is noisy (`always` took 639 s of pytest wall time against 461 s for `off` and 389 s for `on_weak`, and `on_weak` came in under `off`), so the cost difference rests on the counts above, not on those timings. Rolling back is one environment variable: `REWRITE_MODE=off`. The setting is part of the response cache key.
 
 ## The judge was not running deterministically
 
