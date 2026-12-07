@@ -173,7 +173,6 @@
       }
     ],
     "question": "Is there an exception for manufacturers?",
-    "known_failure": "Follow-up retrieval: the bare follow-up scores below the grounding gate. Target of planned query rewriting; remove once fixed.",
     "reference_answer": "Yes, loans to manufacturers in NAICS sectors 31-33 of $950,000 or less have a 0 percent upfront fee, though this does not apply to MARC loans.",
     "expected_source_doc": "notice_7a_fees_fy2026.pdf"
   },

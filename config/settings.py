@@ -57,8 +57,8 @@ _REWRITE_MODES = ("off", "on_weak", "always")
 
 
 def rewrite_mode() -> Literal["off", "on_weak", "always"]:
-    """REWRITE_MODE: when the query-rewrite step runs. Case-insensitive, default off."""
-    value = (os.getenv("REWRITE_MODE") or "off").strip().lower()
+    """REWRITE_MODE: when the query-rewrite step runs. Case-insensitive, default on_weak."""
+    value = (os.getenv("REWRITE_MODE") or "on_weak").strip().lower()
     if value not in _REWRITE_MODES:
         raise ValueError(f"REWRITE_MODE must be one of {', '.join(_REWRITE_MODES)}; got {value!r}")
     return value  # type: ignore[return-value]

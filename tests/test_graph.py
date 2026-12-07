@@ -100,7 +100,8 @@ def _stub_nodes(gate_passes: bool):
     )
 
 
-def test_stream_query_yields_nodes_in_order():
+def test_stream_query_yields_nodes_in_order(monkeypatch):
+    monkeypatch.setenv("REWRITE_MODE", "off")
     from pipeline.graph import stream_query
 
     p1, p2, p3, p4 = _stub_nodes(True)
@@ -110,7 +111,8 @@ def test_stream_query_yields_nodes_in_order():
     assert steps[-1][1]["answer"] == "final answer"
 
 
-def test_stream_query_stops_after_gate_on_decline():
+def test_stream_query_stops_after_gate_on_decline(monkeypatch):
+    monkeypatch.setenv("REWRITE_MODE", "off")
     from pipeline.graph import stream_query
 
     p1, p2, p3, p4 = _stub_nodes(False)

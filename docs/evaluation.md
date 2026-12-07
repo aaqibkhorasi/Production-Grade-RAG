@@ -178,7 +178,36 @@ The loader uses the Markdown only when its recorded SHA-256 matches the PDF, so 
 
 ## Follow-up questions
 
-Three multi-turn cases (`mt-01` to `mt-03`) carry a `history` of earlier turns and a bare follow-up question. On the baseline, `mt-03` ("Is there an exception for manufacturers?" after a fee question) is declined because the follow-up alone scores below the grounding gate, and `mt-02` passes the hard gates but scores low on the tracked metrics (Faithfulness 0.00, Relevancy 0.42). `mt-03` is marked with `"known_failure"` in the golden set, which runs it as a non-strict xfail: it still executes and is recorded, and the build does not fail on it. Planned query rewriting is the intended fix; remove the marker once it passes.
+Three multi-turn cases (`mt-01` to `mt-03`) carry a `history` of earlier turns and a bare follow-up question. Without query rewriting, `mt-03` ("Is there an exception for manufacturers?" after a fee question) was declined because the follow-up alone scores below the grounding gate, and `mt-02` passed the hard gates but scored low on the tracked metrics (Faithfulness 0.00, Relevancy 0.42). Under `REWRITE_MODE=on_weak` (now the default) `mt-03` passes; `mt-02` remains weak (0.00 / 0.50 / 0.42 for Faithfulness / Precision / Relevancy). See [Query rewriting](#query-rewriting--measured-on_weak-adopted).
+
+The golden set still supports a `"known_failure"` reason on an answerable case, which runs it as a non-strict xfail. No case carries it now.
+
+## Query rewriting — measured, on_weak adopted
+
+A rewrite step turns a follow-up into a standalone search query using the conversation history. `REWRITE_MODE` has three values: `off` (no rewriting), `on_weak` (rewrite once, only after a weak first retrieval or an insufficient-context answer, then search again) and `always` (rewrite before every retrieval). One full eval each, same 25 cases.
+
+| | off | on_weak | always |
+| --- | --- | --- | --- |
+| Hard gates passed | 24 of 25 (mt-03 declined) | 25 of 25 | 23 of 25 (mt-02, sop-09 declined) |
+| Contextual Relevancy below threshold / mean | 5 of 20 / 0.735 | 6 of 21 / 0.720 | 10 of 19 / 0.660 |
+| Faithfulness below threshold / mean | 10 of 20 / 0.673 | 10 of 21 / 0.688 | 11 of 19 / 0.677 |
+| Contextual Precision below threshold / mean | 0 of 18 / 0.984 | 2 of 20 / 0.928 | 7 of 17 / 0.763 |
+| notice-05 Contextual Relevancy | 0.25 | 0.25 | 0.36 |
+
+Denominators differ because declined cases and judge errors drop out of the tracked metrics. For `mt-03`: `off` declined; `on_weak` scored Faithfulness 1.00, Precision 0.33, Relevancy 0.50. For `mt-02`, `on_weak` scored 0.00 / 0.50 / 0.42, which is still weak.
+
+**The rule.** Hard gates must pass on every case, including the multi-turn ones. A non-`off` mode ships only if it also lowers the count of below-threshold Relevancy cases by at least 2 versus `off`, raises below-threshold Faithfulness by no more than 2, and fixes or improves notice-05. Ties and noise go to `off`.
+
+**Decision: `on_weak` is the default.** It is the only mode that passes all 25 hard gates; `off` itself fails the `mt-03` hard gate. But no mode met the relevancy or notice-05 conditions: `on_weak` left both unchanged (Relevancy below threshold went from 5 to 6, notice-05 stayed at 0.25), and `always` made relevancy, precision and the hard gates worse. So this is recorded as a hard-gate fix, not a quality gain. `always` is rejected.
+
+**Caveats.**
+
+- Query rewriting did not fix the reranker's neighbouring-programme confusion behind notice-05.
+- `on_weak` costs some Precision (2 cases below threshold, mean 0.984 to 0.928), and `mt-03`'s own Precision and Relevancy are low even though it now answers.
+- With 25 cases, a difference of a few cases is within noise (see Known limitations in the README). The `mt-03` fix is the one clear change.
+- The Relevancy and Faithfulness means move by less than the judge's run-to-run variation.
+
+**Cost.** `on_weak` adds a model call only when the first attempt is weak, so most questions are unchanged. `always` adds a model call to every question, and its eval run took far longer. Rolling back is one environment variable: `REWRITE_MODE=off`. The setting is part of the response cache key.
 
 ## The judge was not running deterministically
 

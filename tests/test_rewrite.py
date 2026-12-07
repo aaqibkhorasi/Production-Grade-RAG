@@ -76,6 +76,8 @@ def test_rewrite_logs_no_text(caplog):
 
 def test_rewrite_mode_parsing(monkeypatch):
     monkeypatch.delenv("REWRITE_MODE", raising=False)
+    assert rewrite_mode() == "on_weak"
+    monkeypatch.setenv("REWRITE_MODE", "off")
     assert rewrite_mode() == "off"
     monkeypatch.setenv("REWRITE_MODE", "ALWAYS")
     assert rewrite_mode() == "always"
