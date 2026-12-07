@@ -224,6 +224,22 @@ Denominators differ because declined cases and judge errors drop out of the trac
 
 So a weak first attempt under `on_weak` costs the rewrite call plus a second embed and rerank, not just one model call, and a rewritten question adds a Guardrail call to mask the search query. `always` adds one chat call to every question. A cache hit makes no chat, embed or rerank call, but while tracing is on it still masks the question and the answer. Single-run wall time is noisy (`always` took 639 s of pytest wall time against 461 s for `off` and 389 s for `on_weak`, and `on_weak` came in under `off`), so the cost difference rests on the counts above, not on those timings. Rolling back is one environment variable: `REWRITE_MODE=off`. The setting is part of the response cache key.
 
+## The grounding judge now sees the question
+
+**What changed.** The grounding check's system prompt already told the judge to compare the draft with the question that was asked, but its template never included the question. It passed only the context and the draft, so a well-sourced answer to a different question could pass. The template now starts with the question. If a rewrite produced a standalone search query, the judge gets that query. If not, a follow-up comes with the user's last two earlier questions, the same turns retrieval folds in. Assistant turns are left out because they are claims, not the question.
+
+**Measured** (25 cases, `REWRITE_MODE=on_weak`):
+
+| Run | Hard gates | Failing case |
+| --- | --- | --- |
+| before the change | 25/25 | — |
+| question only, bare follow-up text | 24/25 | mt-02 ("And if the maturity is 12 months or less?") judged not grounded |
+| question plus earlier user questions | 25/25 | — |
+
+The middle row is why the earlier questions are included. On its own, the follow-up does not say what it is asking about, so the judge rejected a correct answer. The tracked metrics match the `on_weak` run above case for case. The only difference is that Contextual Precision for mt-02 was skipped as a judge error in the final run. This is expected, because the change affects only whether an answer is shown as Verified, not the answer itself.
+
+**What it does not show.** No golden case has a well-sourced answer to the wrong question, so this run does not show the judge rejecting one. The WCP-versus-7(a) confusion under "What the label does not catch" below is a retrieval problem and is still open.
+
 ## The judge was not running deterministically
 
 Everything above about run-to-run spread was measured before noticing this: DeepEval builds its Bedrock request as
