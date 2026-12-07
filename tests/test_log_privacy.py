@@ -93,7 +93,6 @@ def test_failing_generate_through_the_api_never_logs_the_exception_message(caplo
     caplog.set_level(logging.DEBUG)
     with (
         patch("pipeline.graph.retrieve", side_effect=fake_retrieve),
-        patch("pipeline.grounding_gate.get_chat_model", return_value=model, create=True),
         patch("pipeline.generate.get_chat_model", return_value=model),
         patch("api.main._cacheable", return_value=False),
     ):
@@ -101,6 +100,7 @@ def test_failing_generate_through_the_api_never_logs_the_exception_message(caplo
         for path in ("/query", "/query/stream"):
             response = client.post(path, json={"question": SENSITIVE_QUESTION})
             assert PLANTED_SECRET not in response.text
+            assert response.status_code == 500 or "event: error" in response.text
 
     assert PLANTED_SECRET not in caplog.text
     assert "123-45-6789" not in caplog.text
