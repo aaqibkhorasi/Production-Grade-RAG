@@ -23,6 +23,7 @@ class QueryRun:
     history: list[dict]
     state: QueryState = field(default_factory=dict)
     node_durations_ms: dict[str, float] = field(default_factory=dict)
+    cache_hit: bool = False
     _finished: bool = field(default=False, init=False, repr=False, compare=False)
     _finish_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False, compare=False)
 

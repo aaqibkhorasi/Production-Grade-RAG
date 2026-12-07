@@ -233,6 +233,20 @@ Interactive docs are at <http://localhost:8000/docs>.
 
 **On `/query/stream`:** it is a progressive *replay*, not live token generation. The full graph — including the grounding check — completes server-side before the first token is sent. This is deliberate: it means the endpoint can never show text that the grounding check has not already approved. You trade first-token latency for the guarantee that nothing unverified ever reaches the screen.
 
+### Response cache
+
+Repeat first questions are answered from an in-memory cache, so a popular question costs one pipeline run, not many. Only the first question of a conversation is cached (follow-ups depend on history), and only stable outcomes: a grounded answer, or a decline by the retrieval gate. A decline by the grounding check is not kept, because it can come from a transient error. The cache stores the answer, citations, scores and retrieved chunks, never anything about the user.
+
+The key is the normalised question (case, whitespace, Unicode form, trailing `?`) plus everything that shapes an answer: chat, embedding and rerank model ids, the prompts file, the retrieval and grounding-gate tuning constants, and a fingerprint of the index. Change any of them and the old entries are simply not found. `POST /ingest` also clears the cache, and the fingerprint is recomputed. A cache hit still gets a short trace (no node spans, no token usage) with `cache_hit: true`, and streams a single `cache` progress step.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `CACHE_ENABLED` | `true` | Set to `false` to turn the cache off. |
+| `CACHE_MAX_ENTRIES` | `500` | Least recently used entries are evicted beyond this. |
+| `CACHE_TTL_SECONDS` | `86400` | How long an entry is served. |
+
+The cache lives in the API process, so it starts empty after a restart and is not shared between workers. Malformed values fail at startup.
+
 ## Observability & privacy
 
 Every query can be traced in [Langfuse](https://langfuse.com): one trace per question, with how long each pipeline step took (retrieve, grounding gate, generate, grounding check — recorded as `node_durations_ms` in the trace metadata, not as separate spans), token usage per model call, and a little metadata (grounded or not, confidence tier, rerank scores, source documents, git SHA). Thumbs-up/down feedback from the chat UI lands on the same trace as a score, with its reason. Tracing is off unless `LANGFUSE_PUBLIC_KEY` is set, and it happens after the response is sent, so it never slows an answer down.

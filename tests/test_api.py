@@ -11,8 +11,17 @@ from fastapi.testclient import TestClient
 
 from api import main as main_module
 from api.main import app
+from pipeline.cache import get_response_cache
 
 client = TestClient(app)
+
+@pytest.fixture(autouse=True)
+def _fresh_cache(monkeypatch):
+    get_response_cache().clear()
+    monkeypatch.setattr(main_module, "_fingerprint", "fp")
+    yield
+    get_response_cache().clear()
+
 
 NODES = ["retrieve", "grounding_gate", "generate", "grounding_check"]
 
@@ -513,3 +522,154 @@ def test_app_starts_with_masking_off_in_ci(monkeypatch):
     monkeypatch.setenv("LANGFUSE_TRACING_ENVIRONMENT", "ci")
     with TestClient(app):
         pass
+
+
+# --- response cache -------------------------------------------------------
+
+def _cacheable_result(**overrides):
+    chunk = {"source_doc": "sop.docx", "effective_date": "2026-10-01", "program": "core", "chunk_text": "fee text", "heading_path": "A"}
+    result = {
+        "answer": "The fee is 0.55%.",
+        "citations": [chunk],
+        "grounded": True,
+        "kept_scores": [0.9],
+        "top_rerank_score": 0.9,
+        "retrieved_chunks": [chunk],
+        "gate_passed": True,
+    }
+    result.update(overrides)
+    return result
+
+
+def _ask(question="What is the fee?", history=None, path="/query"):
+    return client.post(path, json={"question": question, "history": history or []})
+
+
+def test_repeat_question_served_from_cache():
+    stub = _stub_execute(_cacheable_result())
+    with patch("api.main.execute", side_effect=stub):
+        first = _ask("What is the fee?").json()
+        second = _ask("what is the fee").json()
+
+    assert len(stub.runs) == 1
+    assert first["answer"] == second["answer"]
+    assert first["citations"] == second["citations"]
+    assert first["confidence"] == second["confidence"]
+    assert first["trace_id"] != second["trace_id"]
+
+
+def test_followups_are_not_cached():
+    stub = _stub_execute(_cacheable_result())
+    history = [{"role": "human", "content": "hi"}, {"role": "ai", "content": "hello"}]
+    with patch("api.main.execute", side_effect=stub):
+        _ask(history=history)
+        _ask(history=history)
+
+    assert len(stub.runs) == 2
+
+
+def test_gate_decline_is_cached():
+    stub = _stub_execute(_cacheable_result(grounded=False, gate_passed=False, citations=[]))
+    with patch("api.main.execute", side_effect=stub):
+        _ask()
+        _ask()
+
+    assert len(stub.runs) == 1
+
+
+def test_judge_decline_is_not_cached():
+    stub = _stub_execute(_cacheable_result(grounded=False, gate_passed=True, citations=[]))
+    with patch("api.main.execute", side_effect=stub):
+        _ask()
+        _ask()
+
+    assert len(stub.runs) == 2
+
+
+def test_stream_cache_hit_events():
+    stub = _stub_execute(_cacheable_result())
+    with patch("api.main.execute", side_effect=stub):
+        first = _events(_ask(path="/query/stream").text)
+        second = _events(_ask(path="/query/stream").text)
+
+    assert len(stub.runs) == 1
+    assert second[0] == ("progress", {"step": "cache"})
+    assert [n for n, _ in second[-2:]] == ["trace", "done"]
+    assert [n for n, _ in second if n != "progress"][:1] == ["citations"]
+    assert [n for n, _ in first if n != "progress"] == [n for n, _ in second if n != "progress"]
+
+
+def test_stream_miss_is_cached_for_query():
+    stub = _stub_execute(_cacheable_result())
+    with patch("api.main.execute", side_effect=stub):
+        _ask(path="/query/stream")
+        _ask(path="/query")
+
+    assert len(stub.runs) == 1
+
+
+def test_ingest_clears_cache():
+    stub = _stub_execute(_cacheable_result())
+    with patch("api.main.execute", side_effect=stub), patch("api.main.run_ingestion", return_value=1), patch(
+        "api.main._refresh_fingerprint"
+    ) as refresh:
+        _ask()
+        client.post("/ingest")
+        _ask()
+
+    assert len(stub.runs) == 2
+    refresh.assert_called_once()
+
+
+def test_cache_disabled_without_fingerprint(monkeypatch):
+    monkeypatch.setattr(main_module, "_fingerprint", None)
+    stub = _stub_execute(_cacheable_result())
+    with patch("api.main.execute", side_effect=stub):
+        _ask()
+        _ask()
+
+    assert len(stub.runs) == 2
+
+
+def test_cache_disabled_by_env(monkeypatch):
+    monkeypatch.setenv("CACHE_ENABLED", "false")
+    stub = _stub_execute(_cacheable_result())
+    with patch("api.main.execute", side_effect=stub):
+        _ask()
+        _ask()
+
+    assert len(stub.runs) == 2
+
+
+def test_exception_is_never_cached():
+    def boom(run, handle=None):
+        raise RuntimeError("down")
+        yield
+
+    with patch("api.main.execute", side_effect=boom):
+        with pytest.raises(RuntimeError):
+            _ask()
+    assert len(get_response_cache()) == 0
+
+
+def test_app_refuses_to_start_with_malformed_cache_env(monkeypatch):
+    monkeypatch.setattr("pipeline.cache._cache", None)
+    monkeypatch.setenv("CACHE_MAX_ENTRIES", "lots")
+    try:
+        with pytest.raises(ValueError):
+            with TestClient(app):
+                pass
+    finally:
+        # The autouse fixture clears the cache on teardown, before this
+        # test's monkeypatch is undone.
+        monkeypatch.delenv("CACHE_MAX_ENTRIES")
+
+
+def test_startup_survives_unreadable_index(monkeypatch):
+    def broken():
+        raise RuntimeError("chroma down")
+
+    monkeypatch.setattr(main_module, "get_chroma_collection", broken)
+    monkeypatch.setattr(main_module, "_fingerprint", "stale")
+    with TestClient(app):
+        assert main_module._fingerprint is None

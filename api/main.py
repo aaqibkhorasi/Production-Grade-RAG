@@ -22,6 +22,7 @@ from config.env import load_env
 from ingestion.embed import get_chroma_collection
 from ingestion.manifest import CORPUS_MANIFEST, entry_for
 from ingestion.orchestrator import run_ingestion
+from pipeline.cache import CACHED_FIELDS, cache_enabled, cache_key, get_response_cache, index_fingerprint
 from pipeline.confidence import assess
 from pipeline.observability import record_query, score_feedback, start_trace
 from pipeline.pii import masking_mode
@@ -31,12 +32,56 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname
 
 logger = logging.getLogger(__name__)
 
+# Fingerprint of the current index; None means "unknown", and the cache then
+# neither serves nor stores.
+_fingerprint: str | None = None
+
+
+def _refresh_fingerprint() -> None:
+    global _fingerprint
+    try:
+        _fingerprint = index_fingerprint(get_chroma_collection())
+    except Exception as exc:
+        logger.warning("could not fingerprint the index: %s", type(exc).__name__)
+        _fingerprint = None
+
+
+def _cacheable(run: QueryRun) -> bool:
+    return cache_enabled() and not run.history and _fingerprint is not None
+
+
+def _cache_lookup(run: QueryRun) -> bool:
+    if not _cacheable(run):
+        return False
+    cached = get_response_cache().get(cache_key(run.question, _fingerprint))
+    if cached is None:
+        return False
+    run.state = {"question": run.question, "history": [], **cached}
+    run.cache_hit = True
+    return True
+
+
+def _cache_store(run: QueryRun) -> None:
+    if not _cacheable(run):
+        return
+    state = run.state
+    # Only stable outcomes: a verified answer, or a decline by the retrieval
+    # gate. A judge decline can come from a transient error, so it is not kept.
+    if not (state.get("grounded") is True or state.get("gate_passed") is False):
+        return
+    value = {k: state[k] for k in CACHED_FIELDS if k in state}
+    get_response_cache().put(cache_key(run.question, _fingerprint), value)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # Load .env here, not on import: tests import this module.
     load_env()
     # Fail fast on a masking misconfiguration instead of on the first trace.
     masking_mode()
+    # Same for the cache settings: a malformed value fails here, not per request.
+    get_response_cache()
+    _refresh_fingerprint()
     yield
 
 
@@ -83,8 +128,10 @@ def query(request: QueryRequest, background: BackgroundTasks) -> QueryResponse:
     run = _new_run(request)
     handle = start_trace(run.trace_id)
     try:
-        for _node in execute(run, handle):
-            pass
+        if not _cache_lookup(run):
+            for _node in execute(run, handle):
+                pass
+            _cache_store(run)
     except BaseException:
         # No response will be sent, so nothing would run a background task;
         # end the root span now so the tracing SDK does not leak it.
@@ -108,8 +155,12 @@ def _stream_events(run: QueryRun, handle):
     # answer is only ever "streamed" after it has already been verified --
     # this endpoint never shows text the grounding check hasn't approved.
     try:
-        for node in execute(run, handle):
-            yield _sse("progress", {"step": node})
+        if _cache_lookup(run):
+            yield _sse("progress", {"step": "cache"})
+        else:
+            for node in execute(run, handle):
+                yield _sse("progress", {"step": node})
+            _cache_store(run)
         result = run.state
     except GeneratorExit:
         # The client left and the generator is being closed -- possibly by
@@ -161,7 +212,13 @@ def feedback(request: FeedbackRequest, background: BackgroundTasks) -> Response:
 
 @app.post("/ingest", response_model=IngestResponse)
 def ingest() -> IngestResponse:
-    return IngestResponse(chunks_ingested=run_ingestion())
+    # Clear first so nothing answered from the old index is served mid-ingest.
+    get_response_cache().clear()
+    try:
+        return IngestResponse(chunks_ingested=run_ingestion())
+    finally:
+        _refresh_fingerprint()
+        get_response_cache().clear()
 
 
 @app.get("/health")
