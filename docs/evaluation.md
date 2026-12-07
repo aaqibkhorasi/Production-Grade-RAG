@@ -198,6 +198,8 @@ Denominators differ because declined cases and judge errors drop out of the trac
 
 **The rule.** Hard gates must pass on every case, including the multi-turn ones. A non-`off` mode ships only if it also lowers the count of below-threshold Relevancy cases by at least 2 versus `off`, raises below-threshold Faithfulness by no more than 2, and fixes or improves notice-05. Ties and noise go to `off`.
 
+**This decision departs from that rule.** The rule's fallback was `off`, and no mode met the relevancy or notice-05 conditions, so by the rule alone `off` would stay. It is not kept here because `off` fails a hard gate on a case (`mt-03`) that was added after the rule was written, and `on_weak` passes it. The plan's tie-break was to prefer the cheaper mode, not `off` as such; that does not apply either, since `on_weak` is not tied with `off` on hard gates.
+
 **Decision: `on_weak` is the default.** It is the only mode that passes all 25 hard gates; `off` itself fails the `mt-03` hard gate. But no mode met the relevancy or notice-05 conditions: `on_weak` left both unchanged (Relevancy below threshold went from 5 to 6, notice-05 stayed at 0.25), and `always` made relevancy, precision and the hard gates worse. So this is recorded as a hard-gate fix, not a quality gain. `always` is rejected.
 
 **Caveats.**
@@ -205,9 +207,9 @@ Denominators differ because declined cases and judge errors drop out of the trac
 - Query rewriting did not fix the reranker's neighbouring-programme confusion behind notice-05.
 - `on_weak` costs some Precision (2 cases below threshold, mean 0.984 to 0.928), and `mt-03`'s own Precision and Relevancy are low even though it now answers.
 - With 25 cases, a difference of a few cases is within noise (see Known limitations in the README). The `mt-03` fix is the one clear change.
-- The Relevancy and Faithfulness means move by less than the judge's run-to-run variation.
+- This is 25 cases and one run per mode, and the below-threshold counts step at the threshold. Small differences (for example 0.015 in a mean, or one case in a count) are not resolvable.
 
-**Cost.** `on_weak` adds a model call only when the first attempt is weak, so most questions are unchanged. `always` adds a model call to every question, and its eval run took far longer. Rolling back is one environment variable: `REWRITE_MODE=off`. The setting is part of the response cache key.
+**Cost.** `on_weak` adds a model call only when the first attempt is weak, so most questions are unchanged. `always` adds a model call to every question, and its eval run took 639 s of pytest wall time against 461 s for `off` and 389 s for `on_weak`. Single-run wall time is noisy (`on_weak` came in under `off`), so the cost difference rests on structure, not on those timings: `always` adds one model call per question, `on_weak` only on weak ones. Rolling back is one environment variable: `REWRITE_MODE=off`. The setting is part of the response cache key.
 
 ## The judge was not running deterministically
 
