@@ -135,9 +135,9 @@ def golden_dataset():
     sync_dataset(GOLDEN_SET)
 
 
-def _run_traced(question: str) -> tuple[QueryRun, str]:
+def _run_traced(question: str, history: list[dict] | None = None) -> tuple[QueryRun, str]:
     """Run one question through the traced pipeline; returns (run, trace_id)."""
-    run = QueryRun(trace_id=new_trace_id(), question=question, history=[])
+    run = QueryRun(trace_id=new_trace_id(), question=question, history=history or [])
     handle = start_trace(run.trace_id)
     for _node in execute(run, handle):
         pass
@@ -148,7 +148,7 @@ def _run_traced(question: str) -> tuple[QueryRun, str]:
 
 @pytest.mark.parametrize("case", ANSWERABLE_CASES, ids=[c["id"] for c in ANSWERABLE_CASES])
 def test_answerable_case_is_grounded_and_cites_expected_source(case, judge_model, metric_recorder, run_name):
-    run, trace_id = _run_traced(case["question"])
+    run, trace_id = _run_traced(case["question"], case.get("history", []))
     result = run.state
     citations = result.get("citations", [])
     cited_source_docs = [c["source_doc"] for c in citations]
@@ -189,7 +189,7 @@ def test_answerable_case_is_grounded_and_cites_expected_source(case, judge_model
 
 @pytest.mark.parametrize("case", DECLINE_CASES, ids=[c["id"] for c in DECLINE_CASES])
 def test_should_decline_case_is_not_grounded(case, run_name):
-    run, trace_id = _run_traced(case["question"])
+    run, trace_id = _run_traced(case["question"], case.get("history", []))
     grounded = run.state.get("grounded")
     try:
         assert grounded is False, f"{case['id']}: expected a decline, but grounded={grounded}"
