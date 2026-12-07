@@ -135,7 +135,7 @@ from pipeline.graph import build_graph  # noqa: E402
 from pipeline.grounding_check import _insufficient_context_marker  # noqa: E402
 
 
-def _run_mode(mode, gate_results=(True,), answers=("final answer",)):
+def _run_mode(mode, gate_results=(True,), answers=("final answer",), rewrite_sets_query=True):
     order: list[str] = []
     gates, outs = list(gate_results), list(answers)
 
@@ -145,7 +145,8 @@ def _run_mode(mode, gate_results=(True,), answers=("final answer",)):
 
     def rewrite(state, chat_model=None):
         order.append("rewrite_query")
-        return {**state, "search_query": "rewritten", "rewrite_attempts": state.get("rewrite_attempts", 0) + 1}
+        extra = {"search_query": "rewritten"} if rewrite_sets_query else {}
+        return {**state, **extra, "rewrite_attempts": state.get("rewrite_attempts", 0) + 1}
 
     def gate(state):
         order.append("grounding_gate")
@@ -216,8 +217,48 @@ def test_on_weak_second_insufficient_context_goes_to_check_without_rewriting_aga
 
 
 def test_not_grounded_does_not_trigger_rewrite():
-    order, _ = _run_mode("on_weak")
-    assert "rewrite_query" not in order
+    order: list[str] = []
+
+    def check(state, chat_model=None):
+        order.append("grounding_check")
+        return {**state, "grounded": False, "answer": "I cannot verify this answer.", "citations": []}
+
+    def retrieve(state, collection=None):
+        order.append("retrieve")
+        return _fake_retrieve(state)
+
+    with (
+        patch("pipeline.graph.retrieve", side_effect=retrieve),
+        patch("pipeline.graph.rewrite_query") as rw,
+        patch("pipeline.graph.grounding_gate", side_effect=lambda s: {**s, "gate_passed": True}),
+        patch("pipeline.graph.generate", side_effect=lambda s, chat_model=None: {**s, "answer": "draft"}),
+        patch("pipeline.graph.grounding_check", side_effect=check),
+    ):
+        from pipeline.graph import stream_query
+
+        final = {}
+        for _n, st in stream_query("q", mode="on_weak"):
+            final = st
+    rw.assert_not_called()
+    assert order == ["retrieve", "grounding_check"]
+    assert final["answer"] == "I cannot verify this answer."
+
+
+def test_on_weak_failed_rewrite_after_gate_failure_ends_without_second_search():
+    order, final = _run_mode("on_weak", gate_results=(False,), rewrite_sets_query=False)
+    assert order == ["retrieve", "grounding_gate", "rewrite_query"]
+    assert final["answer"] == "decline"
+
+
+def test_on_weak_failed_rewrite_after_marker_goes_to_check_without_second_search():
+    marker = _insufficient_context_marker()
+    order, _ = _run_mode("on_weak", answers=(marker,), rewrite_sets_query=False)
+    assert order == ["retrieve", "grounding_gate", "generate", "rewrite_query", "grounding_check"]
+
+
+def test_always_mode_retrieves_even_if_rewrite_sets_no_query():
+    order, _ = _run_mode("always", rewrite_sets_query=False)
+    assert order[:2] == ["rewrite_query", "retrieve"]
 
 
 def test_llm_usage_keeps_both_attempts():

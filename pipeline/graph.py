@@ -27,6 +27,13 @@ def _route_after_generate(state: QueryState) -> str:
     return "grounding_check"
 
 
+def _route_after_rewrite(state: QueryState) -> str:
+    if state.get("search_query"):
+        return "retrieve"
+    # Rewrite failed or came back empty: a second search would repeat the first.
+    return END if state.get("gate_passed") is False else "grounding_check"
+
+
 def build_graph(mode: str | None = None):
     mode = mode if mode is not None else rewrite_mode()
     graph = StateGraph(QueryState)
@@ -49,7 +56,11 @@ def build_graph(mode: str | None = None):
     elif mode == "on_weak":
         graph.add_node("rewrite_query", rewrite_query)
         graph.set_entry_point("retrieve")
-        graph.add_edge("rewrite_query", "retrieve")
+        graph.add_conditional_edges(
+            "rewrite_query",
+            _route_after_rewrite,
+            {"retrieve": "retrieve", "grounding_check": "grounding_check", END: END},
+        )
         graph.add_conditional_edges(
             "grounding_gate",
             _route_after_gate_on_weak,
