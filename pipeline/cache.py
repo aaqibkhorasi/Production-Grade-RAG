@@ -41,6 +41,10 @@ def normalise_question(question: str) -> str:
 def index_fingerprint(collection) -> str | None:
     try:
         count = collection.count()
+        if count == 0:
+            # Nothing ingested yet: no fingerprint, so the cache stays off
+            # rather than keeping declines made against an empty index.
+            return None
         ids = collection.get(include=[])["ids"]
         payload = f"{count}:" + "\n".join(sorted(ids))
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
