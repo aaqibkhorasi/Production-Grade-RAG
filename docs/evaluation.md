@@ -2,7 +2,7 @@
 
 Four numbers describe an answer's quality here. One of them fails the build; three are recorded and watched. This explains what each measures, how it is computed, and why they are treated differently.
 
-The golden set is `eval/golden_qa.json`: 22 hand-written cases, 18 answerable and 4 that must be declined. Each answerable case carries the question, a reference answer, and the source document the answer should cite.
+The golden set is `eval/golden_qa.json`: 25 hand-written cases, 21 answerable and 4 that must be declined. Each answerable case carries the question, a reference answer, and the source document the answer should cite.
 
 The set can grow from real use. Thumbs-down feedback is scored in Langfuse; the owner reviews those traces, adds the useful ones to a `feedback-candidates` dataset with a hand-written expected answer, and `scripts/export_feedback_cases.py` turns them into candidates in the same format. Nothing is added to the golden set automatically: a person reads each candidate and merges it by hand, so the reference answers stay human-written.
 
@@ -146,6 +146,39 @@ Asked *"what is the upfront fee for a short-term 7(a) loan with a maturity of 12
 No filtering rule fixes this. Filtering removes chunks; it cannot reorder them, and here the problematic chunk is the top-ranked one. The remaining levers are a stronger reranker, query rewriting that names the programme explicitly, or simply more golden cases so that a change of this size is measurable at all.
 
 That last point is the honest constraint on everything above: **22 cases judged by a sampled LLM cannot resolve differences of two or three cases.** Further tuning against this set would be fitting to noise.
+
+## Docling for the fee notice — measured, not adopted
+
+The fee notice is a PDF with no markup, so its headings are inferred heuristically. Docling (2.156.0) was tried as a structural converter: its Markdown output was committed alongside the PDF, and the loader read it in place of the heuristic path. Same code, same 25 cases, one full eval each.
+
+| | Heuristic loader | Docling Markdown |
+| --- | --- | --- |
+| Hard gates passed | 24 of 25 | 22 of 25 |
+| Declined (grounded=False) | mt-03 | notice-04, mt-02, mt-03 |
+| notice-05 Contextual Relevancy | 0.25 | 0.17 |
+| Faithfulness below threshold / mean | 10 of 20 / 0.673 | 8 of 18 / 0.710 |
+| Contextual Precision below threshold / mean | 0 of 18 / 0.984 | 0 of 17 / 0.984 |
+| Contextual Relevancy below threshold / mean | 5 of 20 / 0.735 | 3 of 18 / 0.767 |
+| Sections from the notice | not counted | 13 |
+
+The Faithfulness mean gain is explained by the dropped cases: without notice-04 and mt-02 the baseline mean is about 0.711, against 0.710 for Docling. Relevancy was up on notice-03 (0.70 to 1.00) and marginally on notice-01 (0.67 to 0.70) and notice-02 (0.42 to 0.45); baseline mean without the two dropped cases is about 0.753 against 0.767), but not enough to outweigh two new hard-gate failures and a worse notice-05 (0.25 to 0.17).
+
+**Observed in the Docling output.** The "maturity of 12 months or less (Short-term loans): 0.25%" line sits under the heading "For loans with a maturity that exceeds 12 months, the Upfront Fees are:" — the same mis-filing the heading-splitting fix removed. The manufacturer sentence ("For loans to manufacturers (NAICS sectors 31-33) of $950,000 or less, the upfront fee is 0% (does not apply to MARC loans).") sits as one line at the end of the general "SBA Guaranty Fee (Upfront Fee):" section, with no heading of its own. Docling produced 13 coarse sections. These are the likely cause of the extra declines and the worse notice-05, but that link was not isolated.
+
+**Decision.** The rule was to keep Docling only if no hard gate regressed and fee-notice relevancy or section paths improved. Three hard gates regressed and notice-05 got worse, so Docling is not adopted. The `.docling.md` file is not committed. The loader path and `scripts/convert_pdf_with_docling.py` stay; without the file they do nothing.
+
+**Re-measuring a later version.**
+
+1. `pip install docling` in a separate virtualenv (it is not a project dependency).
+2. `python scripts/convert_pdf_with_docling.py` writes `data/raw/<notice>.docling.md` with a header recording the PDF's SHA-256.
+3. `python -m ingestion.orchestrator` re-ingests.
+4. `pytest eval`.
+
+The loader uses the Markdown only when its recorded SHA-256 matches the PDF, so a stale file falls back to the heuristic path. Delete the file to return to the baseline.
+
+## Follow-up questions
+
+Three multi-turn cases (`mt-01` to `mt-03`) carry a `history` of earlier turns and a bare follow-up question. On the baseline, `mt-03` ("Is there an exception for manufacturers?" after a fee question) is declined because the follow-up alone scores below the grounding gate, and `mt-02` passes the hard gates but scores low on the tracked metrics (Faithfulness 0.00, Relevancy 0.42). `mt-03` is marked with `"known_failure"` in the golden set, which runs it as a non-strict xfail: it still executes and is recorded, and the build does not fail on it. Planned query rewriting is the intended fix; remove the marker once it passes.
 
 ## The judge was not running deterministically
 

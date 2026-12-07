@@ -549,6 +549,16 @@ def test_sync_dataset_upserts_one_item_per_case(ds_fake):
     assert first["metadata"] == {"category": "answerable", "expected_source_doc": "sop.docx"}
 
 
+def test_sync_dataset_puts_history_in_metadata_only_when_present(ds_fake):
+    history = [{"role": "human", "content": "Q0"}, {"role": "ai", "content": "A0"}]
+    observability.sync_dataset([{**CASES[0], "history": history}, CASES[1]])
+
+    with_history, without = ds_fake.items
+    assert with_history["input"] == "Q1?"
+    assert with_history["metadata"]["history"] == history
+    assert "history" not in without["metadata"]
+
+
 def test_record_eval_case_skips_none_scores(ds_fake):
     observability.record_eval_case(
         "c1", TRACE_ID, "feat/x@abcdef0",

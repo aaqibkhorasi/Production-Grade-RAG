@@ -300,3 +300,98 @@ def test_load_pdf_does_not_split_short_metadata_headers(tmp_path):
 
     paths = [p for s in sections for p in s.heading_path]
     assert "CONTROL NO.:" not in paths
+
+
+_DOCLING_SHA = "ab" * 32
+_DOCLING_BODY = (
+    "# Fees\n\nGuaranty fees apply.\n\n## Upfront Fee\n\n"
+    "| Loan | Fee |\n| --- | --- |\n| $150k or less | 0% |\n| Over $150k | 3% |\n"
+)
+
+
+def test_docling_markdown_headings():
+    from ingestion.loader import _build_sections, _load_docling_markdown
+
+    md = f"<!-- docling version=2.1.0 source_sha256={_DOCLING_SHA} -->\n{_DOCLING_BODY}"
+
+    text, headings = _load_docling_markdown(md)
+
+    assert "docling" not in text
+    assert "#" not in text
+    assert "Fees" in text
+    assert "| $150k or less | 0% |" in text
+    assert "| Over $150k | 3% |" in text
+    assert headings == [("Fees", 1), ("Upfront Fee", 2)]
+    sections = _build_sections(text, headings)
+    table = [s for s in sections if s.heading_path == ("Fees", "Upfront Fee")]
+    assert len(table) == 1
+    assert "| Over $150k | 3% |" in table[0].text
+
+
+def _pdf_entry():
+    return ManifestEntry(
+        filename="notice.pdf", url="https://example.com/notice.pdf",
+        file_type="pdf", effective_date="2025-08-28", program="7(a)", title="Test document",
+    )
+
+
+def _write_pdf_and_sibling(tmp_path, sha):
+    import hashlib
+
+    pdf_bytes = b"%PDF-fake"
+    (tmp_path / "notice.pdf").write_bytes(pdf_bytes)
+    real = hashlib.sha256(pdf_bytes).hexdigest()
+    header = f"<!-- docling version=2.1.0 source_sha256={sha or real} -->\n"
+    (tmp_path / "notice.docling.md").write_text(header + _DOCLING_BODY, encoding="utf-8")
+
+
+def test_matching_docling_markdown_is_used(tmp_path, monkeypatch):
+    _write_pdf_and_sibling(tmp_path, None)
+    monkeypatch.setattr(
+        "ingestion.loader._load_pdf", lambda path: (_ for _ in ()).throw(AssertionError("heuristic used"))
+    )
+
+    result = load_document(_pdf_entry(), tmp_path)
+
+    assert "| Over $150k | 3% |" in result.text
+    assert result.sections
+
+
+def test_stale_docling_markdown_falls_back(tmp_path, monkeypatch, caplog):
+    _write_pdf_and_sibling(tmp_path, _DOCLING_SHA)
+    calls = []
+
+    def fake_load_pdf(path):
+        calls.append(path)
+        return "heuristic text", []
+
+    monkeypatch.setattr("ingestion.loader._load_pdf", fake_load_pdf)
+
+    with caplog.at_level("WARNING", logger="ingestion.loader"):
+        result = load_document(_pdf_entry(), tmp_path)
+
+    assert calls
+    assert result.text == "heuristic text"
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    assert "notice.pdf" in warnings[0].getMessage()
+    assert "Guaranty fees" not in caplog.text
+
+
+def test_docling_markdown_drops_image_placeholders_and_page_headings():
+    from ingestion.loader import _build_sections, _load_docling_markdown
+
+    md = (
+        f"<!-- docling version=2.1.0 source_sha256={_DOCLING_SHA} -->\n"
+        "# Fees\n\n## Upfront Fee\n\nUpfront text.\n\n<!-- image -->\n\n"
+        "## PAGE 1 of 4\n\nMore upfront text.\n\nPage 2 of 4\n\n## Annual Fee\n\nAnnual text.\n"
+    )
+
+    text, headings = _load_docling_markdown(md)
+
+    assert "<!--" not in text
+    assert "PAGE" not in text.upper()
+    assert headings == [("Fees", 1), ("Upfront Fee", 2), ("Annual Fee", 2)]
+    paths = {s.heading_path: s.text for s in _build_sections(text, headings)}
+    assert "More upfront text." in paths[("Fees", "Upfront Fee")]
+    assert paths[("Fees", "Annual Fee")] == "Annual text."

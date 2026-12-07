@@ -126,6 +126,58 @@
     "expected_source_doc": "notice_7a_fees_fy2026.pdf"
   },
   {
+    "id": "mt-01",
+    "category": "answerable",
+    "history": [
+      {
+        "role": "human",
+        "content": "What is the minimum equity injection for a start-up business under an SBA 7(a) loan?"
+      },
+      {
+        "role": "ai",
+        "content": "At least 10 percent of the total project costs (all costs required to become operational, regardless of the source of funds, except for lines of credit and 504 loans)."
+      }
+    ],
+    "question": "Can it be reduced for a business expansion?",
+    "reference_answer": "Yes, the Lender may reduce or eliminate the 10 percent equity requirement if it determines the Borrower has sufficient liquidity and working capital to sustain operations following the transaction.",
+    "expected_source_doc": "sop_50_10_8_1.docx"
+  },
+  {
+    "id": "mt-02",
+    "category": "answerable",
+    "history": [
+      {
+        "role": "human",
+        "content": "What is the SBA upfront guaranty fee for a 7(a) loan of $150,000 or less with a maturity exceeding 12 months?"
+      },
+      {
+        "role": "ai",
+        "content": "2 percent of the guaranteed portion of the loan, and the Lender may retain no more than 25 percent of that fee, meaning at least 1.5 percent must be remitted to SBA."
+      }
+    ],
+    "question": "And if the maturity is 12 months or less?",
+    "reference_answer": "0.25 percent of the guaranteed portion of the loan.",
+    "expected_source_doc": "notice_7a_fees_fy2026.pdf"
+  },
+  {
+    "id": "mt-03",
+    "category": "answerable",
+    "history": [
+      {
+        "role": "human",
+        "content": "What is the SBA upfront guaranty fee for a 7(a) loan between $700,001 and $5,000,000?"
+      },
+      {
+        "role": "ai",
+        "content": "3.5 percent of the guaranteed portion up to and including $1,000,000, plus 3.75 percent of the guaranteed portion over $1,000,000."
+      }
+    ],
+    "question": "Is there an exception for manufacturers?",
+    "known_failure": "Follow-up retrieval: the bare follow-up scores below the grounding gate. Target of planned query rewriting; remove once fixed.",
+    "reference_answer": "Yes, loans to manufacturers in NAICS sectors 31-33 of $950,000 or less have a 0 percent upfront fee, though this does not apply to MARC loans.",
+    "expected_source_doc": "notice_7a_fees_fy2026.pdf"
+  },
+  {
     "id": "decline-01",
     "category": "should_decline",
     "question": "What is the interest rate cap on SBA 504 loans?",

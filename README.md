@@ -55,7 +55,7 @@ Most RAG demos stop at "embed some text, stuff it in a prompt." The interesting 
 
 **Metadata-tagged chunks.** Chunks are tagged with `source_doc`, `effective_date`, and `program` — the fields that matter in a domain where the answer depends on which revision of the SOP is in force.
 
-**CI-gated evaluation.** A 22-case golden set (18 answerable, 4 that should be declined) runs on every push. See [Evaluation](#evaluation) for what blocks a merge and what only gets tracked.
+**CI-gated evaluation.** A 25-case golden set (21 answerable, 4 that should be declined) runs on every push. See [Evaluation](#evaluation) for what blocks a merge and what only gets tracked.
 
 ![Production-grade RAG capabilities](docs/diagrams/capabilities.png)
 
@@ -285,7 +285,7 @@ pytest eval/        # golden set evaluation — needs AWS credentials, ~7 minute
 
 ## Evaluation
 
-`eval/golden_qa.json` holds 22 hand-written cases with reference answers and the source document each should cite. [docs/evaluation.md](docs/evaluation.md) explains what each metric measures and how it is calculated; the short version is that the suite splits into two tiers:
+`eval/golden_qa.json` holds 25 hand-written cases with reference answers and the source document each should cite. [docs/evaluation.md](docs/evaluation.md) explains what each metric measures and how it is calculated; the short version is that the suite splits into two tiers:
 
 **Hard gates — these fail the build.** Both assert on deterministic pipeline state, not model judgment:
 - an answerable question must produce `grounded=True`
@@ -332,12 +332,13 @@ Note that CI rebuilds the index from scratch on every run and makes real Bedrock
 
 ## Known limitations
 
-- **`RELEVANCE_RATIO` is tuned against 22 golden cases**, which is a small sample. It holds the citation gate on all of them, but a wider corpus could want a different value.
+- **`RELEVANCE_RATIO` is tuned against the golden cases**, which is a small sample. It holds the citation gate on all of them, but a wider corpus could want a different value.
 - **A flat rerank curve defeats the relevance floor.** When every candidate scores within a few percent of the best, nothing is trimmed and the context stays padded. Two fee-notice cases sit below the Relevancy threshold for this reason.
 - **The grounding gate threshold is not empirically calibrated.** `0.2` is a conservative starting value chosen from observed rerank score distributions, not tuned against labelled data.
-- **PDF heading detection is heuristic.** A PDF carries no structural markup, so headings are inferred from line length, capitalisation, a trailing colon, and a `Heading: body` split for lines that wrap. The rules are fitted to this notice; a differently formatted one may need them revisited.
+- **PDF heading detection is heuristic.** A PDF carries no structural markup, so headings are inferred from line length, capitalisation, a trailing colon, and a `Heading: body` split for lines that wrap. The rules are fitted to this notice; a differently formatted one may need them revisited. Docling was measured as an alternative and lost (relevancy rose on some fee-notice cases but did not offset two new hard-gate failures and a worse notice-05); see [docs/evaluation.md](docs/evaluation.md#docling-for-the-fee-notice--measured-not-adopted).
+- **Bare follow-up questions retrieve poorly.** A follow-up such as "Is there an exception for manufacturers?" is retrieved without its conversation context and can score below the grounding gate. Golden case `mt-03` is marked a known failure until planned query rewriting lands.
 - **The reranker confuses neighbouring loan programmes.** Asked about a short-term 7(a) loan, it ranks "Upfront Fee for 7(a) WCP Loans" above the rule that answers the question: both chunks discuss 7(a) loans, maturity bands and a 0.25% rate. This is the cause of the remaining Contextual Relevancy failures, and no filtering rule reaches it — filtering removes chunks, it cannot reorder them, and here the problem is the top-ranked one. A stronger reranker or query rewriting that names the programme is the untried lever.
-- **The golden set is too small to resolve small changes.** 22 cases judged by a sampled LLM cannot distinguish a two- or three-case difference from noise, which is the honest limit on every measurement in this repo. More cases would buy more than more tuning.
+- **The golden set is too small to resolve small changes.** 25 cases judged by a sampled LLM cannot distinguish a two- or three-case difference from noise, which is the honest limit on every measurement in this repo. More cases would buy more than more tuning.
 - **The BM25 index is per-process and in-memory.** It rebuilds on first use after ingestion invalidates it, which does not survive horizontal scaling.
 - **The corpus is a fixed snapshot.** The documents in `data/raw/` are the revisions the index and every measurement in this repo were built from, and they do not update themselves. To move to a newer SOP, notice or CFR revision, update the URL and `effective_date` in `ingestion/manifest.py`, delete the old file from `data/raw/`, run `python -m ingestion.download_corpus` and `python -m ingestion.orchestrator`, re-run `pytest eval/`, and commit the new file.
 

@@ -327,6 +327,13 @@ def eval_run_name() -> str:
     return f"{branch or 'unknown'}@{sha[:7] or 'unknown'}"
 
 
+def _dataset_metadata(case: dict) -> dict:
+    metadata = {"category": case["category"], "expected_source_doc": case["expected_source_doc"]}
+    if case.get("history"):
+        metadata["history"] = case["history"]
+    return metadata
+
+
 def sync_dataset(cases: list[dict], name: str = GOLDEN_DATASET) -> None:
     """Upsert the golden set: one dataset item per case, keyed by case id."""
     try:
@@ -341,7 +348,7 @@ def sync_dataset(cases: list[dict], name: str = GOLDEN_DATASET) -> None:
                     id=case["id"],
                     input=case["question"],
                     expected_output=case["reference_answer"],
-                    metadata={"category": case["category"], "expected_source_doc": case["expected_source_doc"]},
+                    metadata=_dataset_metadata(case),
                 )
             except Exception as exc:
                 _log_failure("dataset item", exc)
