@@ -114,3 +114,33 @@ def test_grounding_check_records_usage_even_when_judge_fails(monkeypatch):
     assert result["llm_usage"] == [
         {"name": "grounding_check", "model": "test-model", "input_tokens": None, "output_tokens": None}
     ]
+
+
+def _sent_human(model) -> str:
+    return model.invoke.call_args[0][0][1][1]
+
+
+def test_judge_prompt_contains_the_question():
+    model = Mock()
+    model.invoke.return_value = Mock(content="GROUNDED")
+    grounding_check(_state_with_answer("The minimum equity injection is 10%."), chat_model=model)
+    assert "Question: What is the minimum equity injection?" in _sent_human(model)
+
+
+def test_judge_prompt_prefers_the_rewritten_search_query():
+    model = Mock()
+    model.invoke.return_value = Mock(content="GROUNDED")
+    state = {**_state_with_answer("a"), "question": "and for 504?", "search_query": "minimum equity injection for 504 loans"}
+    grounding_check(state, chat_model=model)
+    human = _sent_human(model)
+    assert "Question: minimum equity injection for 504 loans" in human
+    assert "and for 504?" not in human
+
+
+def test_judge_failure_logs_type_only(caplog):
+    model = Mock()
+    model.invoke.side_effect = RuntimeError("secret-token-123")
+    result = grounding_check(_state_with_answer("x"), chat_model=model)
+    assert result["grounded"] is False
+    assert "RuntimeError" in caplog.text
+    assert "secret-token-123" not in caplog.text

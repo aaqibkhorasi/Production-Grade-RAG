@@ -45,7 +45,10 @@ def grounding_check(state: QueryState, chat_model=None) -> QueryState:
         logger.info("grounding_check: generator reported insufficient context, declining")
         return {**state, "answer": _decline_message(), "citations": [], "grounded": False}
     context = _format_context(chunks)
-    human = prompt["human_template"].format(answer=state.get("answer", ""), context=context)
+    # The standalone query when a rewrite produced one (it resolves follow-ups
+    # such as "and for 504?"); otherwise the question as asked.
+    question = state.get("search_query") or state.get("question", "")
+    human = prompt["human_template"].format(question=question, answer=state.get("answer", ""), context=context)
     model = chat_model if chat_model is not None else get_chat_model()
 
     grounded = False
@@ -54,8 +57,12 @@ def grounding_check(state: QueryState, chat_model=None) -> QueryState:
         response = model.invoke([("system", prompt["system"]), ("human", human)])
         verdict = (response.content or "").strip().upper()
         grounded = verdict.startswith("GROUNDED")
-    except Exception:
-        logger.exception("grounding_check: model call failed, defaulting to not grounded (fail-closed)")
+    except Exception as exc:
+        # Type only: provider errors can echo the request text.
+        logger.error(
+            "grounding_check: model call failed (%s), defaulting to not grounded (fail-closed)",
+            type(exc).__name__,
+        )
 
     # The judge was called (even if it failed), so record the call; counts are
     # None when the response carried no usage or never arrived.
