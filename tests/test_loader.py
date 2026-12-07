@@ -376,3 +376,22 @@ def test_stale_docling_markdown_falls_back(tmp_path, monkeypatch, caplog):
     assert len(warnings) == 1
     assert "notice.pdf" in warnings[0].getMessage()
     assert "Guaranty fees" not in caplog.text
+
+
+def test_docling_markdown_drops_image_placeholders_and_page_headings():
+    from ingestion.loader import _build_sections, _load_docling_markdown
+
+    md = (
+        f"<!-- docling version=2.1.0 source_sha256={_DOCLING_SHA} -->\n"
+        "# Fees\n\n## Upfront Fee\n\nUpfront text.\n\n<!-- image -->\n\n"
+        "## PAGE 1 of 4\n\nMore upfront text.\n\nPage 2 of 4\n\n## Annual Fee\n\nAnnual text.\n"
+    )
+
+    text, headings = _load_docling_markdown(md)
+
+    assert "<!--" not in text
+    assert "PAGE" not in text.upper()
+    assert headings == [("Fees", 1), ("Upfront Fee", 2), ("Annual Fee", 2)]
+    paths = {s.heading_path: s.text for s in _build_sections(text, headings)}
+    assert "More upfront text." in paths[("Fees", "Upfront Fee")]
+    assert paths[("Fees", "Annual Fee")] == "Annual text."
