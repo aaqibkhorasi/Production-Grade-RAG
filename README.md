@@ -333,6 +333,18 @@ Note that CI rebuilds the index from scratch on every run and makes real Bedrock
 
 **Reading the results.** The eval job writes a table to the GitHub Actions **job summary**, so every case's tracked-metric scores render on the run page — no expanding steps or scrolling the log. Scores below threshold are flagged, judge errors are listed separately, and the footer gives the count below threshold and the mean per metric. The same table prints to the terminal after a local `pytest eval/`.
 
+## Before deploying publicly
+
+The app is built to run locally or behind a trusted network. These gaps need closing before it faces the public internet:
+
+1. **`/ingest` is unauthenticated.** Anyone can trigger a full re-embed (cost), degrade answers while it runs, or interrupt it. Remove the route from the public app and run ingestion as an offline job, or require an admin bearer token and return 409 while an ingest is running.
+2. **No rate limiting or spend controls.** `/query`, `/query/stream` and `/feedback` are unlimited, and one question can make several Bedrock calls. Add per-IP limits at the edge (or in-app), a global concurrency cap, and AWS Budgets and CloudWatch alarms on Bedrock spend.
+3. **Over-broad IAM.** Use a least-privilege runtime role, a separate CI principal and a one-time admin session for guardrail setup, never an administrator key. The policy is in [docs/deployment.md](docs/deployment.md); the `bedrock:Rerank` resource scoping should be confirmed there.
+4. **State is per process.** The response cache, the index fingerprint, the ingest counters and the BM25 index live in one process, and Chroma on a shared mount is not built for several writers. Run a single worker. To scale out, version the index in the collection metadata and move the cache to a shared store.
+5. **No request timeouts.** The chat model and rerank clients set no connect or read timeouts, and sync endpoints share a bounded thread pool, so a Bedrock slowdown can stall the app (including `/health`). Set botocore timeouts and a small retry budget on both clients, and a request timeout at the edge.
+6. **The container runs as root and has no proxy settings.** Add a non-root `USER`, and pass uvicorn's proxy flags (`--proxy-headers`, `--forwarded-allow-ips`) so per-IP limits see client addresses.
+7. **Secrets come from `.env`.** Inject credentials through the platform's role or secret manager instead of long-lived keys in a file.
+
 ## Known limitations
 
 - **`RELEVANCE_RATIO` is tuned against the golden cases**, which is a small sample. It holds the citation gate on all of them, but a wider corpus could want a different value.
