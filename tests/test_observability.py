@@ -161,6 +161,17 @@ def test_record_query_sends_placeholder_when_masking_fails(fake):
     assert QUESTION not in fake.everything_sent()
 
 
+@pytest.mark.parametrize("hit", [True, False])
+def test_record_query_metadata_carries_cache_hit(fake, hit):
+    handle = observability.start_trace(TRACE_ID)
+    run = _run()
+    run.cache_hit = hit
+    with patch("pipeline.observability.mask_text", return_value="MASKED"):
+        observability.record_query(run, handle)
+
+    assert fake.roots[0].updates[-1]["metadata"]["cache_hit"] is hit
+
+
 def test_record_query_never_sends_history_or_chunk_text(fake):
     handle = observability.start_trace(TRACE_ID)
     with patch("pipeline.observability.mask_text", side_effect=lambda t: t):

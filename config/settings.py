@@ -31,9 +31,17 @@ def get_chat_model():
     return init_chat_model(chat_model_id(), model_provider=provider, temperature=0)
 
 
+def _embedding_provider() -> str:
+    return os.getenv("EMBEDDING_PROVIDER") or os.getenv("MODEL_PROVIDER", "bedrock")
+
+
+def embedding_model_id() -> str:
+    return os.getenv("EMBEDDING_MODEL_ID") or _DEFAULT_EMBEDDING_MODEL_IDS[_embedding_provider()]
+
+
 def get_embedding_model():
-    provider = os.getenv("EMBEDDING_PROVIDER") or os.getenv("MODEL_PROVIDER", "bedrock")
-    model_id = os.getenv("EMBEDDING_MODEL_ID") or _DEFAULT_EMBEDDING_MODEL_IDS[provider]
+    provider = _embedding_provider()
+    model_id = embedding_model_id()
 
     if provider == "bedrock":
         return BedrockEmbeddings(model_id=model_id)

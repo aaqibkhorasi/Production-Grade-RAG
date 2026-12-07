@@ -10,6 +10,7 @@ export const EXAMPLE_QUESTIONS = [
 
 /** Labels for pipeline steps; `grounding_gate` is deliberately absent. */
 export const PROGRESS_LABELS: Record<string, string> = {
+  cache: "Found a recent answer",
   retrieve: "Searching the documents",
   generate: "Drafting an answer",
   grounding_check: "Verifying against sources",

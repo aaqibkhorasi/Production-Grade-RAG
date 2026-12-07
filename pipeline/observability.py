@@ -269,6 +269,7 @@ def record_query(run, handle: TraceHandle) -> None:
             "history_len": len(run.history or []),
             "git_sha": git_sha(),
             "chat_model": chat_model_id(),
+            "cache_hit": run.cache_hit,
         }
         handle.finish(
             question=_mask(run.question),
