@@ -5,7 +5,7 @@ import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import BackgroundTasks, FastAPI, Response
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
@@ -189,9 +189,14 @@ def query(request: QueryRequest, background: BackgroundTasks) -> QueryResponse:
             for _node in execute(run, handle):
                 pass
             _cache_store(run)
+    except Exception as exc:
+        # No background task runs on this path; end the root span now so the
+        # tracing SDK does not leak it. Log the type only: provider errors can
+        # echo the question text, and the default handler would log the lot.
+        record_query(run, handle)
+        logger.error("query failed trace_id=%s error=%s", run.trace_id, type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Internal server error") from None
     except BaseException:
-        # No response will be sent, so nothing would run a background task;
-        # end the root span now so the tracing SDK does not leak it.
         record_query(run, handle)
         raise
     # Masking can take seconds: run it after the response has been returned.
@@ -227,10 +232,18 @@ def _stream_events(run: QueryRun, handle):
         # record_query runs at most once per run.
         threading.Thread(target=record_query, args=(run, handle), name="record-query", daemon=True).start()
         raise
+    except Exception as exc:
+        # The 200 and the headers are already sent, so report the failure as an
+        # SSE `error` event and end the stream without `done` (the web client
+        # treats a stream that ends before `done` as a failed answer). The
+        # response completes normally, so its background task ends the trace.
+        # Type only in the log: provider errors can echo the question text.
+        logger.error("stream failed trace_id=%s error=%s", run.trace_id, type(exc).__name__)
+        yield _sse("error", {"detail": "Internal server error", "trace_id": run.trace_id})
+        return
     except BaseException:
-        # A failed stream skips the response's background task, so end the
-        # root span here (this runs on the threadpool thread driving the
-        # generator, not the event loop).
+        # Cancelled or interrupted: end the root span here (this runs on the
+        # threadpool thread driving the generator, not the event loop).
         record_query(run, handle)
         raise
 
