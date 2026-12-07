@@ -58,7 +58,9 @@ def retrieve(state: QueryState, collection=None) -> QueryState:
     embedder = get_embedding_model()
     question = state["question"]
     history = state.get("history") or []
-    retrieval_query = _build_retrieval_query(question, history)
+    search_query = state.get("search_query")
+    # A rewritten query is already standalone, so it replaces the history fold.
+    retrieval_query = search_query or _build_retrieval_query(question, history)
 
     query_embedding = embedder.embed_query(retrieval_query)
     vector_results = collection.query(query_embeddings=[query_embedding], n_results=CANDIDATE_K)
@@ -77,11 +79,13 @@ def retrieve(state: QueryState, collection=None) -> QueryState:
             {"chunk_id": chunk_id, "text": text, "metadata": metadata}
             for chunk_id, text, metadata in zip(fetched["ids"], fetched["documents"], fetched["metadatas"])
         ]
-        # Rerank against the literal question, not the history-folded retrieval_query --
+        # Rerank against the search_query when one was written (it is a standalone
+        # restatement of the current question), otherwise the literal question, never
+        # the history-folded retrieval_query --
         # scoring against the folded text let follow-ups unrelated to the current
         # question inherit a high score from the *previous* turn's relevance,
         # causing grounding_gate to pass questions it should have declined.
-        reranked = rerank(question, candidates, top_k=TOP_K)
+        reranked = rerank(search_query or question, candidates, top_k=TOP_K)
         if reranked:
             top_rerank_score = reranked[0]["score"]
         # Reranking alone always fills up to TOP_K slots regardless of whether

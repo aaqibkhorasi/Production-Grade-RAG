@@ -1,4 +1,5 @@
 import os
+from typing import Literal
 
 from langchain.chat_models import init_chat_model
 from langchain_aws import BedrockEmbeddings
@@ -50,3 +51,14 @@ def get_embedding_model():
     if provider == "ollama":
         return OllamaEmbeddings(model=model_id)
     raise ValueError(f"Unsupported embedding provider: {provider}")
+
+
+_REWRITE_MODES = ("off", "on_weak", "always")
+
+
+def rewrite_mode() -> Literal["off", "on_weak", "always"]:
+    """REWRITE_MODE: when the query-rewrite step runs. Case-insensitive, default off."""
+    value = (os.getenv("REWRITE_MODE") or "off").strip().lower()
+    if value not in _REWRITE_MODES:
+        raise ValueError(f"REWRITE_MODE must be one of {', '.join(_REWRITE_MODES)}; got {value!r}")
+    return value  # type: ignore[return-value]
