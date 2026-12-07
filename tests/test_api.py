@@ -759,3 +759,30 @@ def test_app_refuses_to_start_with_malformed_cache_enabled(monkeypatch):
     with pytest.raises(ValueError):
         with TestClient(app):
             pass
+
+
+def test_failed_rewrite_decline_is_not_cached_through_the_real_graph(monkeypatch):
+    """Drive the real graph: weak first search, then the rewrite model throttles."""
+    from unittest.mock import Mock
+
+    monkeypatch.setenv("REWRITE_MODE", "on_weak")
+    chunk = {"source_doc": "sop.docx", "effective_date": "2026-10-01", "program": "core", "chunk_text": "t", "heading_path": "A"}
+
+    def fake_retrieve(state, collection=None):
+        return {**state, "retrieved_chunks": [chunk], "top_rerank_score": 0.01, "kept_scores": [0.01]}
+
+    def fake_gate(state):
+        return {**state, "gate_passed": False, "answer": "declined", "citations": [], "grounded": False}
+
+    failing = Mock()
+    failing.invoke.side_effect = RuntimeError("ThrottlingException")
+
+    with (
+        patch("pipeline.graph.retrieve", side_effect=fake_retrieve),
+        patch("pipeline.graph.grounding_gate", side_effect=fake_gate),
+        patch("pipeline.rewrite.get_chat_model", return_value=failing),
+    ):
+        events = _events(_ask(path="/query/stream").text)
+
+    assert ("grounded", {"grounded": False}) in events
+    assert len(get_response_cache()) == 0

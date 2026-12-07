@@ -97,7 +97,11 @@ def _cache_store_unsafe(run: QueryRun) -> None:
     key, generation = run.cache_token
     state = run.state
     # Only stable outcomes: a verified answer, or a decline by the retrieval
-    # gate. A judge decline can come from a transient error, so it is not kept.
+    # gate. A judge decline can come from a transient error, and so can a gate
+    # decline that followed a failed rewrite (the retry that might have
+    # answered never ran), so neither is kept.
+    if state.get("rewrite_failed"):
+        return
     if not (state.get("grounded") is True or state.get("gate_passed") is False):
         return
     value = {k: state[k] for k in CACHED_FIELDS if k in state}

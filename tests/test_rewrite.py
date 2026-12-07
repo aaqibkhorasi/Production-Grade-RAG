@@ -36,6 +36,7 @@ def test_rewrite_empty_output_falls_back():
     result = rewrite_query({"question": QUESTION, "rewrite_attempts": 0}, chat_model=_model("  \n"))
     assert not result.get("search_query")
     assert result["rewrite_attempts"] == 1
+    assert result["rewrite_failed"] is True
 
 
 def test_rewrite_exception_falls_back():
@@ -44,6 +45,7 @@ def test_rewrite_exception_falls_back():
     result = rewrite_query({"question": QUESTION}, chat_model=model)
     assert "search_query" not in result
     assert result["rewrite_attempts"] == 1
+    assert result["rewrite_failed"] is True
     entry = result["llm_usage"][-1]
     assert entry["name"] == "rewrite_query"
     assert entry["input_tokens"] is None and entry["output_tokens"] is None

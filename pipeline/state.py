@@ -15,6 +15,8 @@ class QueryState(TypedDict, total=False):
     # Standalone retrieval query from rewrite_query; absent when not rewritten or the rewrite failed.
     search_query: str
     rewrite_attempts: int
+    # True when rewrite_query errored or returned nothing; such a run must not be cached.
+    rewrite_failed: bool
     retrieved_chunks: list[Citation]
     top_rerank_score: float
     kept_scores: list[float]
