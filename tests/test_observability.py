@@ -610,3 +610,31 @@ def test_eval_helpers_swallow_errors(monkeypatch, caplog):
         observability.sync_dataset(CASES)
         observability.record_eval_case("c1", TRACE_ID, "r", {"grounded": 1.0})
     assert "Jane Roe" not in caplog.text
+
+
+def test_record_query_reports_rewrite_metadata_and_masks_search_query(fake, monkeypatch):
+    monkeypatch.setenv("REWRITE_MODE", "on_weak")
+    handle = observability.start_trace(TRACE_ID)
+    run = _run()
+    run.state["search_query"] = "rewritten secret query"
+    run.state["rewrite_attempts"] = 1
+    with patch("pipeline.observability.mask_text", side_effect=lambda t: "M:" + t[:3]) as mask:
+        observability.record_query(run, handle)
+    metadata = fake.roots[0].updates[-1]["metadata"]
+    assert metadata["rewritten"] is True
+    assert metadata["rewrite_attempts"] == 1
+    assert metadata["rewrite_mode"] == "on_weak"
+    assert metadata["search_query"] == "M:rew"
+    assert "rewritten secret query" not in fake.everything_sent()
+    assert "rewritten secret query" in [c.args[0] for c in mask.call_args_list]
+
+
+def test_record_query_without_rewrite_does_not_mask_extra_text(fake):
+    handle = observability.start_trace(TRACE_ID)
+    with patch("pipeline.observability.mask_text", return_value="MASKED") as mask:
+        observability.record_query(_run(), handle)
+    metadata = fake.roots[0].updates[-1]["metadata"]
+    assert metadata["rewritten"] is False
+    assert metadata["rewrite_attempts"] == 0
+    assert "search_query" not in metadata
+    assert mask.call_count == 2

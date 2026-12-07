@@ -127,3 +127,106 @@ def test_run_query_returns_final_state():
         result = run_query("q", history=[{"role": "human", "content": "h"}])
     assert result["answer"] == "final answer"
     assert result["grounded"] is True
+
+
+# --- query rewriting modes ---------------------------------------------------
+
+from pipeline.graph import build_graph  # noqa: E402
+from pipeline.grounding_check import _insufficient_context_marker  # noqa: E402
+
+
+def _run_mode(mode, gate_results=(True,), answers=("final answer",)):
+    order: list[str] = []
+    gates, outs = list(gate_results), list(answers)
+
+    def retrieve(state, collection=None):
+        order.append("retrieve")
+        return _fake_retrieve(state)
+
+    def rewrite(state, chat_model=None):
+        order.append("rewrite_query")
+        return {**state, "search_query": "rewritten", "rewrite_attempts": state.get("rewrite_attempts", 0) + 1}
+
+    def gate(state):
+        order.append("grounding_gate")
+        ok = gates.pop(0) if len(gates) > 1 else gates[0]
+        return {**state, "gate_passed": ok, "answer": "decline", "grounded": False, "citations": []}
+
+    def generate(state, chat_model=None):
+        order.append("generate")
+        ans = outs.pop(0) if len(outs) > 1 else outs[0]
+        usage = [*state.get("llm_usage", []), {"name": "generate"}]
+        return {**state, "answer": ans, "citations": [], "llm_usage": usage}
+
+    def check(state, chat_model=None):
+        order.append("grounding_check")
+        return {**state, "grounded": True}
+
+    with (
+        patch("pipeline.graph.retrieve", side_effect=retrieve),
+        patch("pipeline.graph.rewrite_query", side_effect=rewrite),
+        patch("pipeline.graph.grounding_gate", side_effect=gate),
+        patch("pipeline.graph.generate", side_effect=generate),
+        patch("pipeline.graph.grounding_check", side_effect=check),
+    ):
+        final = {}
+        for _n, s in __import__("pipeline.graph", fromlist=["x"]).stream_query("q", mode=mode):
+            final = s
+    return order, final
+
+
+def test_off_mode_graph_unchanged():
+    order, _ = _run_mode("off")
+    assert order == ["retrieve", "grounding_gate", "generate", "grounding_check"]
+
+
+def test_always_mode_rewrites_first():
+    order, _ = _run_mode("always")
+    assert order == ["rewrite_query", "retrieve", "grounding_gate", "generate", "grounding_check"]
+
+
+def test_on_weak_rewrites_after_gate_failure():
+    order, _ = _run_mode("on_weak", gate_results=(False, True))
+    assert order == [
+        "retrieve", "grounding_gate", "rewrite_query", "retrieve", "grounding_gate", "generate", "grounding_check",
+    ]
+
+
+def test_on_weak_rewrites_after_insufficient_context():
+    marker = _insufficient_context_marker()
+    order, _ = _run_mode("on_weak", answers=(f"{marker} nope", "good answer"))
+    assert order == [
+        "retrieve", "grounding_gate", "generate", "rewrite_query", "retrieve", "grounding_gate", "generate",
+        "grounding_check",
+    ]
+
+
+def test_on_weak_retries_at_most_once():
+    order, final = _run_mode("on_weak", gate_results=(False,))
+    assert order.count("rewrite_query") == 1
+    assert order[-1] == "grounding_gate"
+    assert final["answer"] == "decline"
+
+
+def test_on_weak_second_insufficient_context_goes_to_check_without_rewriting_again():
+    marker = _insufficient_context_marker()
+    order, _ = _run_mode("on_weak", answers=(marker,))
+    assert order.count("rewrite_query") == 1
+    assert order[-1] == "grounding_check"
+
+
+def test_not_grounded_does_not_trigger_rewrite():
+    order, _ = _run_mode("on_weak")
+    assert "rewrite_query" not in order
+
+
+def test_llm_usage_keeps_both_attempts():
+    marker = _insufficient_context_marker()
+    _, final = _run_mode("on_weak", answers=(marker, "good answer"))
+    assert [u["name"] for u in final["llm_usage"]] == ["generate", "generate"]
+
+
+def test_default_mode_comes_from_settings(monkeypatch):
+    monkeypatch.setenv("REWRITE_MODE", "always")
+    order, _ = _run_mode(None)
+    assert order[0] == "rewrite_query"

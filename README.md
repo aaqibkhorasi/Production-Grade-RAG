@@ -68,13 +68,15 @@ End to end — ingestion, the live query path (numbered ①–⑩), the Bedrock 
 The query path itself is a LangGraph state machine:
 
 ```
-question ─▶ retrieve ─▶ grounding_gate ─▶ generate ─▶ grounding_check ─▶ answer
+question ─▶ [rewrite_query] ─▶ retrieve ─▶ grounding_gate ─▶ generate ─▶ grounding_check ─▶ answer
                 │             │                             │
                 │             ▼ nothing relevant            ▼ not supported by context
                 │          decline                       decline
                 │
                 └─ vector search ∪ BM25 search ─▶ rerank ─▶ keep those near the top score
 ```
+
+`rewrite_query` turns a follow-up into a standalone search query using the conversation history. With `REWRITE_MODE=always` it runs before every retrieval. With `on_weak` it runs once, only after a weak retrieval (the grounding gate declines) or when the generator reports insufficient context, and the search is then retried; a grounding-check failure never triggers a rewrite. `off` keeps the original pipeline.
 
 | Layer | Path | Responsibility |
 | --- | --- | --- |
@@ -244,12 +246,13 @@ The key is the normalised question (case, whitespace, Unicode form, trailing `?`
 | `CACHE_ENABLED` | `true` | Set to `false` to turn the cache off. |
 | `CACHE_MAX_ENTRIES` | `500` | Least recently used entries are evicted beyond this. |
 | `CACHE_TTL_SECONDS` | `86400` | How long an entry is served. |
+| `REWRITE_MODE` | `off` | Query rewriting: `off`, `on_weak` or `always`. Part of the cache key. |
 
 The cache lives in the API process, so it starts empty after a restart and is not shared between workers. Malformed values fail at startup.
 
 ## Observability & privacy
 
-Every query can be traced in [Langfuse](https://langfuse.com): one trace per question, with how long each pipeline step took (retrieve, grounding gate, generate, grounding check — recorded as `node_durations_ms` in the trace metadata, not as separate spans), token usage per model call, and a little metadata (grounded or not, confidence tier, rerank scores, source documents, git SHA). Thumbs-up/down feedback from the chat UI lands on the same trace as a score, with its reason. Tracing is off unless `LANGFUSE_PUBLIC_KEY` is set, and it happens after the response is sent, so it never slows an answer down.
+Every query can be traced in [Langfuse](https://langfuse.com): one trace per question, with how long each pipeline step took (rewrite query, retrieve, grounding gate, generate, grounding check — recorded as `node_durations_ms` in the trace metadata, not as separate spans), token usage per model call, and a little metadata (grounded or not, confidence tier, rerank scores, source documents, git SHA). Thumbs-up/down feedback from the chat UI lands on the same trace as a score, with its reason. Tracing is off unless `LANGFUSE_PUBLIC_KEY` is set, and it happens after the response is sent, so it never slows an answer down.
 
 **What is masked, and how.** Questions, answers and feedback comments are free text, so they are masked before they leave the process: first by a Bedrock Guardrail that detects personal data (names, EINs, account numbers and so on), then by a regex pass that catches what it missed. If the Guardrail can't be reached the text is replaced with `[redaction unavailable]` rather than sent as-is, so the failure mode is losing a trace's text, not leaking it. Retrieved chunk text is never sent.
 

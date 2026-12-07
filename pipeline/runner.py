@@ -52,7 +52,7 @@ def execute(run: QueryRun, handle: "TraceHandle | None" = None) -> Iterator[str]
     for node, state in stream_query(run.question, run.history):
         now = time.perf_counter()
         now_ns = time.time_ns()
-        run.node_durations_ms[node] = (now - last) * 1000
+        run.node_durations_ms[node] = run.node_durations_ms.get(node, 0.0) + (now - last) * 1000
         if handle is not None:
             handle.node_finished(node, last_ns, now_ns)
         last, last_ns = now, now_ns
