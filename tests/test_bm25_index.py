@@ -66,3 +66,34 @@ def test_invalidate_bm25_index_forces_rebuild_on_next_call():
 
     # After invalidation, the rebuilt index sees the new document and its unique term.
     assert rank_by_bm25("zephyranthes", collection, top_k=1) == ["b"]
+
+
+def test_concurrent_rank_during_rebuild_never_mixes_model_and_ids():
+    import threading
+
+    from pipeline import bm25_index
+
+    invalidate_bm25_index()
+    collection = _make_collection_with_docs("bm25-threads", {f"id{i}": f"word{i} common" for i in range(20)})
+    errors = []
+
+    def reader():
+        try:
+            for _ in range(50):
+                rank_by_bm25("common word3", collection, top_k=3)
+        except Exception as exc:  # pragma: no cover
+            errors.append(exc)
+
+    def invalidator():
+        for _ in range(50):
+            invalidate_bm25_index()
+
+    threads = [threading.Thread(target=reader) for _ in range(4)] + [threading.Thread(target=invalidator)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert errors == []
+    bm25, ids = bm25_index._cache["index"] or (None, None)
+    assert (bm25 is None) == (ids is None)
