@@ -137,6 +137,27 @@ def test_judge_prompt_prefers_the_rewritten_search_query():
     assert "and for 504?" not in human
 
 
+def test_judge_prompt_carries_earlier_questions_for_an_unrewritten_follow_up():
+    model = Mock()
+    model.invoke.return_value = Mock(content="GROUNDED")
+    state = {
+        **_state_with_answer("0.25 percent."),
+        "question": "And if the maturity is 12 months or less?",
+        "history": [
+            {"role": "human", "content": "Q1 about other fees?"},
+            {"role": "ai", "content": "answer one"},
+            {"role": "human", "content": "What is the upfront fee for a $150,000 7(a) loan?"},
+            {"role": "ai", "content": "2 percent."},
+        ],
+    }
+    grounding_check(state, chat_model=model)
+    human = _sent_human(model)
+    assert "What is the upfront fee for a $150,000 7(a) loan?" in human
+    assert "Q1 about other fees?" in human
+    assert "answer one" not in human  # assistant turns are not the question
+    assert "Follow-up question: And if the maturity is 12 months or less?" in human
+
+
 def test_judge_failure_logs_type_only(caplog):
     model = Mock()
     model.invoke.side_effect = RuntimeError("secret-token-123")

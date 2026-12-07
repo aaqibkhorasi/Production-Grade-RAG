@@ -44,7 +44,7 @@ grounding_check:
     the question that was asked, not against the facts it happens to state,
     and respond NOT_GROUNDED.
   human_template: |
-    Question: {question}
+    {question_block}
 
     Source context:
     {context}
