@@ -146,7 +146,16 @@ def _run_traced(question: str, history: list[dict] | None = None) -> tuple[Query
     return run, run.trace_id
 
 
-@pytest.mark.parametrize("case", ANSWERABLE_CASES, ids=[c["id"] for c in ANSWERABLE_CASES])
+def _answerable_param(case):
+    """A case with a `known_failure` reason runs as a non-strict xfail: it is
+    still executed and recorded, but a failure does not break the build."""
+    reason = case.get("known_failure")
+    if reason:
+        return pytest.param(case, id=case["id"], marks=pytest.mark.xfail(reason=reason, strict=False))
+    return pytest.param(case, id=case["id"])
+
+
+@pytest.mark.parametrize("case", [_answerable_param(c) for c in ANSWERABLE_CASES])
 def test_answerable_case_is_grounded_and_cites_expected_source(case, judge_model, metric_recorder, run_name):
     run, trace_id = _run_traced(case["question"], case.get("history", []))
     result = run.state

@@ -19,3 +19,11 @@ def test_history_is_well_formed_and_present_on_follow_up_cases():
         for turn in case["history"]:
             assert turn["role"] in {"human", "ai"}
             assert isinstance(turn["content"], str) and turn["content"].strip()
+
+
+def test_known_failure_is_a_reason_on_an_answerable_case():
+    flagged = [c for c in GOLDEN if "known_failure" in c]
+    assert flagged
+    for case in flagged:
+        assert isinstance(case["known_failure"], str) and case["known_failure"].strip(), case["id"]
+        assert case["category"] == "answerable", case["id"]
