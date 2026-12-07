@@ -321,3 +321,34 @@ def test_retrieve_kept_scores_empty_when_nothing_found():
     ):
         result = retrieve({"question": "q"}, collection=fake_collection)
     assert result["kept_scores"] == []
+
+
+def _run_retrieve_capturing_queries(state):
+    fake_collection = Mock()
+    fake_collection.query.return_value = {"ids": [["a"]]}
+    fake_collection.get.return_value = {
+        "ids": ["a"],
+        "documents": ["text"],
+        "metadatas": [{"source_doc": "d", "effective_date": "2026", "program": "7a"}],
+    }
+    fake_embedder = Mock()
+    fake_embedder.embed_query.return_value = [0.1]
+    with (
+        patch("pipeline.retrieve.get_embedding_model", return_value=fake_embedder),
+        patch("pipeline.retrieve.rank_by_bm25", return_value=["a"]) as mock_bm25,
+        patch("pipeline.retrieve.rerank", return_value=[]) as mock_rerank,
+    ):
+        retrieve(state, collection=fake_collection)
+    return fake_embedder.embed_query.call_args[0][0], mock_bm25.call_args[0][0], mock_rerank.call_args[0][0]
+
+
+def test_retrieve_uses_search_query():
+    history = [{"role": "human", "content": "prior turn"}]
+    embedded, bm25, reranked = _run_retrieve_capturing_queries(
+        {"question": "and for that?", "history": history, "search_query": "SBA 7(a) guaranty fee"}
+    )
+    assert embedded == bm25 == reranked == "SBA 7(a) guaranty fee"
+
+    embedded, bm25, reranked = _run_retrieve_capturing_queries({"question": "and for that?", "history": history})
+    assert embedded == bm25 == "prior turn and for that?"
+    assert reranked == "and for that?"

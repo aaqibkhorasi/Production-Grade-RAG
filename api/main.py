@@ -19,6 +19,7 @@ from api.schemas import (
     QueryResponse,
 )
 from config.env import load_env
+from config.settings import rewrite_mode
 from ingestion.embed import get_chroma_collection
 from ingestion.manifest import CORPUS_MANIFEST, entry_for
 from ingestion.orchestrator import run_ingestion
@@ -132,6 +133,7 @@ async def lifespan(_app: FastAPI):
     # Same for the cache settings: a malformed value fails here, not per request.
     get_response_cache()
     cache_enabled()
+    rewrite_mode()
     _refresh_fingerprint()
     yield
 

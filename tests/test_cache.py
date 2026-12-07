@@ -130,3 +130,10 @@ def test_get_response_cache_rejects_non_positive(monkeypatch, name, value):
     monkeypatch.setenv(name, value)
     with pytest.raises(ValueError):
         cache_mod.get_response_cache()
+
+
+def test_cache_key_changes_with_rewrite_mode(monkeypatch):
+    monkeypatch.setenv("REWRITE_MODE", "off")
+    off = cache_key("what is the fee?", "fp1")
+    monkeypatch.setenv("REWRITE_MODE", "always")
+    assert cache_key("what is the fee?", "fp1") != off

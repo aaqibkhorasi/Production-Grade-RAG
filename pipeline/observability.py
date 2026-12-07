@@ -25,7 +25,7 @@ from collections.abc import Callable
 from typing import Any, Protocol
 from urllib.parse import quote
 
-from config.settings import chat_model_id
+from config.settings import chat_model_id, rewrite_mode
 from pipeline.confidence import assess
 from pipeline.pii import REDACTION_UNAVAILABLE, mask_text, masking_mode, regex_mask
 
@@ -270,7 +270,12 @@ def record_query(run, handle: TraceHandle) -> None:
             "git_sha": git_sha(),
             "chat_model": chat_model_id(),
             "cache_hit": run.cache_hit,
+            "rewritten": bool(state.get("search_query")),
+            "rewrite_attempts": state.get("rewrite_attempts", 0),
+            "rewrite_mode": rewrite_mode(),
         }
+        if state.get("search_query"):
+            metadata["search_query"] = _mask(state["search_query"])
         handle.finish(
             question=_mask(run.question),
             answer=_mask(state.get("answer") or ""),

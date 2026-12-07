@@ -12,6 +12,9 @@ class Citation(TypedDict):
 class QueryState(TypedDict, total=False):
     question: str
     history: list[dict]
+    # Standalone retrieval query from rewrite_query; absent when not rewritten or the rewrite failed.
+    search_query: str
+    rewrite_attempts: int
     retrieved_chunks: list[Citation]
     top_rerank_score: float
     kept_scores: list[float]

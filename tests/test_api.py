@@ -672,6 +672,13 @@ def test_app_refuses_to_start_with_malformed_cache_env(monkeypatch):
         monkeypatch.delenv("CACHE_MAX_ENTRIES")
 
 
+def test_app_refuses_to_start_with_malformed_rewrite_mode(monkeypatch):
+    monkeypatch.setenv("REWRITE_MODE", "sometimes")
+    with pytest.raises(ValueError):
+        with TestClient(app):
+            pass
+
+
 def test_startup_survives_unreadable_index(monkeypatch):
     def broken():
         raise RuntimeError("chroma down")

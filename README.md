@@ -68,13 +68,15 @@ End to end — ingestion, the live query path (numbered ①–⑩), the Bedrock 
 The query path itself is a LangGraph state machine:
 
 ```
-question ─▶ retrieve ─▶ grounding_gate ─▶ generate ─▶ grounding_check ─▶ answer
+question ─▶ [rewrite_query] ─▶ retrieve ─▶ grounding_gate ─▶ generate ─▶ grounding_check ─▶ answer
                 │             │                             │
                 │             ▼ nothing relevant            ▼ not supported by context
                 │          decline                       decline
                 │
                 └─ vector search ∪ BM25 search ─▶ rerank ─▶ keep those near the top score
 ```
+
+`rewrite_query` turns a follow-up into a standalone search query using the conversation history. With `REWRITE_MODE=always` it runs before every retrieval. With `on_weak` it runs once, only after a weak retrieval (the grounding gate declines) or when the generator reports insufficient context, and the search is then retried; a grounding-check failure never triggers a rewrite. `off` keeps the original pipeline. The default is `on_weak`, chosen by measurement (see [docs/evaluation.md](docs/evaluation.md#query-rewriting--measured-on_weak-adopted)); set `REWRITE_MODE=off` to roll back.
 
 | Layer | Path | Responsibility |
 | --- | --- | --- |
@@ -244,12 +246,13 @@ The key is the normalised question (case, whitespace, Unicode form, trailing `?`
 | `CACHE_ENABLED` | `true` | Set to `false` to turn the cache off. |
 | `CACHE_MAX_ENTRIES` | `500` | Least recently used entries are evicted beyond this. |
 | `CACHE_TTL_SECONDS` | `86400` | How long an entry is served. |
+| `REWRITE_MODE` | `on_weak` | Query rewriting: `off`, `on_weak` or `always`. Part of the cache key. |
 
 The cache lives in the API process, so it starts empty after a restart and is not shared between workers. Malformed values fail at startup.
 
 ## Observability & privacy
 
-Every query can be traced in [Langfuse](https://langfuse.com): one trace per question, with how long each pipeline step took (retrieve, grounding gate, generate, grounding check — recorded as `node_durations_ms` in the trace metadata, not as separate spans), token usage per model call, and a little metadata (grounded or not, confidence tier, rerank scores, source documents, git SHA). Thumbs-up/down feedback from the chat UI lands on the same trace as a score, with its reason. Tracing is off unless `LANGFUSE_PUBLIC_KEY` is set, and it happens after the response is sent, so it never slows an answer down.
+Every query can be traced in [Langfuse](https://langfuse.com): one trace per question, with how long each pipeline step took (rewrite query, retrieve, grounding gate, generate, grounding check — recorded as `node_durations_ms` in the trace metadata, not as separate spans), token usage per model call, and a little metadata (grounded or not, confidence tier, rerank scores, source documents, git SHA). Thumbs-up/down feedback from the chat UI lands on the same trace as a score, with its reason. Tracing is off unless `LANGFUSE_PUBLIC_KEY` is set, and it happens after the response is sent, so it never slows an answer down.
 
 **What is masked, and how.** Questions, answers and feedback comments are free text, so they are masked before they leave the process: first by a Bedrock Guardrail that detects personal data (names, EINs, account numbers and so on), then by a regex pass that catches what it missed. If the Guardrail can't be reached the text is replaced with `[redaction unavailable]` rather than sent as-is, so the failure mode is losing a trace's text, not leaking it. Retrieved chunk text is never sent.
 
@@ -336,8 +339,8 @@ Note that CI rebuilds the index from scratch on every run and makes real Bedrock
 - **A flat rerank curve defeats the relevance floor.** When every candidate scores within a few percent of the best, nothing is trimmed and the context stays padded. Two fee-notice cases sit below the Relevancy threshold for this reason.
 - **The grounding gate threshold is not empirically calibrated.** `0.2` is a conservative starting value chosen from observed rerank score distributions, not tuned against labelled data.
 - **PDF heading detection is heuristic.** A PDF carries no structural markup, so headings are inferred from line length, capitalisation, a trailing colon, and a `Heading: body` split for lines that wrap. The rules are fitted to this notice; a differently formatted one may need them revisited. Docling was measured as an alternative and lost (relevancy rose on some fee-notice cases but did not offset two new hard-gate failures and a worse notice-05); see [docs/evaluation.md](docs/evaluation.md#docling-for-the-fee-notice--measured-not-adopted).
-- **Bare follow-up questions retrieve poorly.** A follow-up such as "Is there an exception for manufacturers?" is retrieved without its conversation context and can score below the grounding gate. Golden case `mt-03` is marked a known failure until planned query rewriting lands.
-- **The reranker confuses neighbouring loan programmes.** Asked about a short-term 7(a) loan, it ranks "Upfront Fee for 7(a) WCP Loans" above the rule that answers the question: both chunks discuss 7(a) loans, maturity bands and a 0.25% rate. This is the cause of the remaining Contextual Relevancy failures, and no filtering rule reaches it — filtering removes chunks, it cannot reorder them, and here the problem is the top-ranked one. A stronger reranker or query rewriting that names the programme is the untried lever.
+- **Bare follow-up questions retrieve poorly.** A follow-up such as "Is there an exception for manufacturers?" is retrieved without its conversation context and can score below the grounding gate. Query rewriting (`REWRITE_MODE=on_weak`, the default) fixes golden case `mt-03`, which `off` declined. Under `on_weak`, `mt-03` still scores low on Precision (0.33) and Relevancy (0.50), `mt-02` remains weak (Faithfulness 0.00, Relevancy 0.42), and `mt-01` scores well; see [docs/evaluation.md](docs/evaluation.md#query-rewriting--measured-on_weak-adopted).
+- **The reranker confuses neighbouring loan programmes.** Asked about a short-term 7(a) loan, it ranks "Upfront Fee for 7(a) WCP Loans" above the rule that answers the question: both chunks discuss 7(a) loans, maturity bands and a 0.25% rate. This is the cause of the remaining Contextual Relevancy failures, and no filtering rule reaches it — filtering removes chunks, it cannot reorder them, and here the problem is the top-ranked one. Query rewriting was tried and did not fix it (notice-05 Relevancy stayed at 0.25 under `on_weak` and was 0.36 under `always`); see [docs/evaluation.md](docs/evaluation.md#query-rewriting--measured-on_weak-adopted). A stronger reranker is the untried lever.
 - **The golden set is too small to resolve small changes.** 25 cases judged by a sampled LLM cannot distinguish a two- or three-case difference from noise, which is the honest limit on every measurement in this repo. More cases would buy more than more tuning.
 - **The BM25 index is per-process and in-memory.** It rebuilds on first use after ingestion invalidates it, which does not survive horizontal scaling.
 - **The corpus is a fixed snapshot.** The documents in `data/raw/` are the revisions the index and every measurement in this repo were built from, and they do not update themselves. To move to a newer SOP, notice or CFR revision, update the URL and `effective_date` in `ingestion/manifest.py`, delete the old file from `data/raw/`, run `python -m ingestion.download_corpus` and `python -m ingestion.orchestrator`, re-run `pytest eval/`, and commit the new file.

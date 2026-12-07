@@ -18,3 +18,15 @@ def test_execute_records_a_duration_per_node():
     assert set(run.node_durations_ms) == {"retrieve", "grounding_gate"}
     assert all(d >= 0 for d in run.node_durations_ms.values())
     assert run.state == {"a": 2}
+
+
+def test_repeated_node_durations_add_up():
+    steps = [("retrieve", {}), ("rewrite_query", {}), ("retrieve", {})]
+    run = QueryRun(trace_id="t", question="q", history=[])
+    with (
+        patch("pipeline.runner.stream_query", return_value=iter(steps)),
+        patch("pipeline.runner.time.perf_counter", side_effect=[0.0, 1.0, 1.5, 3.5]),
+    ):
+        list(execute(run))
+    assert run.node_durations_ms["retrieve"] == 3000.0
+    assert run.node_durations_ms["rewrite_query"] == 500.0

@@ -39,3 +39,16 @@ def test_generate_prompt_defines_the_marker_it_is_told_to_emit():
     prompts = _load_prompts()
     marker = prompts["insufficient_context_marker"].strip()
     assert marker in prompts["generate_answer"]["system"]
+
+
+def test_rewrite_query_prompt_has_system_and_placeholders():
+    prompt = _load_prompts()["rewrite_query"]
+    assert prompt["system"].strip()
+    assert "{question}" in prompt["human_template"]
+    assert "{history}" in prompt["human_template"]
+
+
+def test_rewrite_query_prompt_names_the_indexed_regulation():
+    system_prompt = _load_prompts()["rewrite_query"]["system"]
+    assert "Part 121" in system_prompt
+    assert "Part 120" not in system_prompt

@@ -12,6 +12,7 @@ export const EXAMPLE_QUESTIONS = [
 export const PROGRESS_LABELS: Record<string, string> = {
   cache: "Found a recent answer",
   retrieve: "Searching the documents",
+  rewrite_query: "Refining the search",
   generate: "Drafting an answer",
   grounding_check: "Verifying against sources",
 };
