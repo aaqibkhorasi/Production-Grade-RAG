@@ -73,7 +73,7 @@ def _cacheable(run: QueryRun) -> bool:
     return cache_enabled() and not run.history and _fingerprint is not None
 
 
-def _cache_lookup(run: QueryRun) -> bool:
+def _cache_lookup_unsafe(run: QueryRun) -> bool:
     if not _cacheable(run):
         return False
     with _index_lock:
@@ -90,7 +90,7 @@ def _cache_lookup(run: QueryRun) -> bool:
     return True
 
 
-def _cache_store(run: QueryRun) -> None:
+def _cache_store_unsafe(run: QueryRun) -> None:
     if run.cache_token is None:
         return
     key, generation = run.cache_token
@@ -106,6 +106,23 @@ def _cache_store(run: QueryRun) -> None:
         get_response_cache().put(key, value)
 
 
+def _cache_lookup(run: QueryRun) -> bool:
+    # A cache fault must never turn into a failed request: treat it as a miss.
+    try:
+        return _cache_lookup_unsafe(run)
+    except Exception as exc:
+        logger.warning("cache lookup failed: %s", type(exc).__name__)
+        run.cache_token = None
+        return False
+
+
+def _cache_store(run: QueryRun) -> None:
+    try:
+        _cache_store_unsafe(run)
+    except Exception as exc:
+        logger.warning("cache store failed: %s", type(exc).__name__)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # Load .env here, not on import: tests import this module.
@@ -114,6 +131,7 @@ async def lifespan(_app: FastAPI):
     masking_mode()
     # Same for the cache settings: a malformed value fails here, not per request.
     get_response_cache()
+    cache_enabled()
     _refresh_fingerprint()
     yield
 
@@ -246,14 +264,16 @@ def feedback(request: FeedbackRequest, background: BackgroundTasks) -> Response:
 @app.post("/ingest", response_model=IngestResponse)
 def ingest() -> IngestResponse:
     _begin_ingest()
-    # Clear first so nothing answered from the old index is served mid-ingest.
-    get_response_cache().clear()
     try:
+        # Clear first so nothing answered from the old index is served mid-ingest.
+        get_response_cache().clear()
         return IngestResponse(chunks_ingested=run_ingestion())
     finally:
-        _refresh_fingerprint()
-        get_response_cache().clear()
-        _end_ingest()
+        try:
+            _refresh_fingerprint()
+            get_response_cache().clear()
+        finally:
+            _end_ingest()
 
 
 @app.get("/health")

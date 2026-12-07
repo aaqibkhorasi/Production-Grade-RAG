@@ -602,6 +602,8 @@ def test_stream_cache_hit_events():
     assert [n for n, _ in second[-2:]] == ["trace", "done"]
     assert [n for n, _ in second if n != "progress"][:1] == ["citations"]
     assert [n for n, _ in first if n != "progress"] == [n for n, _ in second if n != "progress"]
+    trace_of = lambda events: next(d["trace_id"] for n, d in events if n == "trace")
+    assert trace_of(first) != trace_of(second)
 
 
 def test_stream_miss_is_cached_for_query():
@@ -707,3 +709,46 @@ def test_answer_is_not_stored_while_an_ingest_is_running():
         assert len(get_response_cache()) == 0
     finally:
         main_module._end_ingest()
+
+
+def test_cache_failures_do_not_break_a_query(monkeypatch):
+    def broken(*_a, **_k):
+        raise OSError("prompts.yaml unreadable")
+
+    monkeypatch.setattr(main_module, "cache_key", broken)
+    stub = _stub_execute(_cacheable_result())
+    with patch("api.main.execute", side_effect=stub):
+        response = _ask()
+
+    assert response.status_code == 200
+    assert response.json()["answer"] == "The fee is 0.55%."
+
+
+def test_cache_store_failure_does_not_break_a_query(monkeypatch):
+    def broken_put(self, key, value):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("pipeline.cache.ResponseCache.put", broken_put)
+    stub = _stub_execute(_cacheable_result())
+    with patch("api.main.execute", side_effect=stub):
+        response = _ask()
+
+    assert response.status_code == 200
+
+
+def test_failed_ingest_clear_does_not_leave_ingest_marked_running(monkeypatch):
+    def broken_clear(self):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(main_module, "_ingests_running", 0)
+    with patch("pipeline.cache.ResponseCache.clear", broken_clear), patch("api.main.run_ingestion", return_value=1):
+        with pytest.raises(RuntimeError):
+            client.post("/ingest")
+    assert main_module._ingests_running == 0
+
+
+def test_app_refuses_to_start_with_malformed_cache_enabled(monkeypatch):
+    monkeypatch.setenv("CACHE_ENABLED", "maybe")
+    with pytest.raises(ValueError):
+        with TestClient(app):
+            pass

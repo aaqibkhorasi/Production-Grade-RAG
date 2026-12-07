@@ -107,8 +107,20 @@ class ResponseCache:
             return len(self._entries)
 
 
+_TRUE = {"true", "1", "yes", "on"}
+_FALSE = {"false", "0", "no", "off"}
+
+
 def cache_enabled() -> bool:
-    return os.getenv("CACHE_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
+    raw = os.getenv("CACHE_ENABLED")
+    if raw is None or not raw.strip():
+        return True
+    value = raw.strip().lower()
+    if value in _TRUE:
+        return True
+    if value in _FALSE:
+        return False
+    raise ValueError("CACHE_ENABLED must be one of true/1/yes/on or false/0/no/off")
 
 
 _cache: ResponseCache | None = None
@@ -119,8 +131,11 @@ def get_response_cache() -> ResponseCache:
     global _cache
     with _cache_lock:
         if _cache is None:
-            _cache = ResponseCache(
-                max_entries=int(os.getenv("CACHE_MAX_ENTRIES", "500")),
-                ttl_seconds=float(os.getenv("CACHE_TTL_SECONDS", "86400")),
-            )
+            max_entries = int(os.getenv("CACHE_MAX_ENTRIES", "500"))
+            ttl_seconds = float(os.getenv("CACHE_TTL_SECONDS", "86400"))
+            if max_entries <= 0:
+                raise ValueError("CACHE_MAX_ENTRIES must be greater than 0")
+            if not ttl_seconds > 0:
+                raise ValueError("CACHE_TTL_SECONDS must be greater than 0")
+            _cache = ResponseCache(max_entries=max_entries, ttl_seconds=ttl_seconds)
         return _cache

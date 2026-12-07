@@ -103,3 +103,30 @@ def test_get_response_cache_singleton_from_env(monkeypatch):
     c = cache_mod.get_response_cache()
     assert c is cache_mod.get_response_cache()
     assert c.max_entries == 3 and c.ttl_seconds == 7
+
+
+@pytest.mark.parametrize("value", ["true", "1", "YES", " on "])
+def test_cache_enabled_accepts_true_spellings(monkeypatch, value):
+    monkeypatch.setenv("CACHE_ENABLED", value)
+    assert cache_enabled() is True
+
+
+@pytest.mark.parametrize("value", ["false", "0", "No", "OFF"])
+def test_cache_enabled_accepts_false_spellings(monkeypatch, value):
+    monkeypatch.setenv("CACHE_ENABLED", value)
+    assert cache_enabled() is False
+
+
+def test_cache_enabled_rejects_garbage(monkeypatch):
+    monkeypatch.setenv("CACHE_ENABLED", "maybe")
+    with pytest.raises(ValueError, match="true"):
+        cache_enabled()
+
+
+@pytest.mark.parametrize("name", ["CACHE_MAX_ENTRIES", "CACHE_TTL_SECONDS"])
+@pytest.mark.parametrize("value", ["0", "-5"])
+def test_get_response_cache_rejects_non_positive(monkeypatch, name, value):
+    monkeypatch.setattr(cache_mod, "_cache", None)
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValueError):
+        cache_mod.get_response_cache()
