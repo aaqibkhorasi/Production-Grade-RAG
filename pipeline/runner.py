@@ -24,6 +24,8 @@ class QueryRun:
     state: QueryState = field(default_factory=dict)
     node_durations_ms: dict[str, float] = field(default_factory=dict)
     cache_hit: bool = False
+    # (cache key, index generation) captured at lookup; see api.main._cache_store.
+    cache_token: tuple[str, int] | None = None
     _finished: bool = field(default=False, init=False, repr=False, compare=False)
     _finish_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False, compare=False)
 

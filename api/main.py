@@ -46,6 +46,29 @@ def _refresh_fingerprint() -> None:
         _fingerprint = None
 
 
+# Index generation: bumped when an ingest starts and again when it ends, with a
+# count of ingests running. A query may only store its answer if the index was
+# stable from its lookup to its store; otherwise it may have read a partial or
+# old index and the entry would outlive the change.
+_index_lock = threading.Lock()
+_index_generation = 0
+_ingests_running = 0
+
+
+def _begin_ingest() -> None:
+    global _index_generation, _ingests_running
+    with _index_lock:
+        _index_generation += 1
+        _ingests_running += 1
+
+
+def _end_ingest() -> None:
+    global _index_generation, _ingests_running
+    with _index_lock:
+        _index_generation += 1
+        _ingests_running -= 1
+
+
 def _cacheable(run: QueryRun) -> bool:
     return cache_enabled() and not run.history and _fingerprint is not None
 
@@ -53,8 +76,14 @@ def _cacheable(run: QueryRun) -> bool:
 def _cache_lookup(run: QueryRun) -> bool:
     if not _cacheable(run):
         return False
-    cached = get_response_cache().get(cache_key(run.question, _fingerprint))
+    with _index_lock:
+        if _ingests_running:
+            return False
+        key = cache_key(run.question, _fingerprint)
+        generation = _index_generation
+    cached = get_response_cache().get(key)
     if cached is None:
+        run.cache_token = (key, generation)
         return False
     run.state = {"question": run.question, "history": [], **cached}
     run.cache_hit = True
@@ -62,15 +91,19 @@ def _cache_lookup(run: QueryRun) -> bool:
 
 
 def _cache_store(run: QueryRun) -> None:
-    if not _cacheable(run):
+    if run.cache_token is None:
         return
+    key, generation = run.cache_token
     state = run.state
     # Only stable outcomes: a verified answer, or a decline by the retrieval
     # gate. A judge decline can come from a transient error, so it is not kept.
     if not (state.get("grounded") is True or state.get("gate_passed") is False):
         return
     value = {k: state[k] for k in CACHED_FIELDS if k in state}
-    get_response_cache().put(cache_key(run.question, _fingerprint), value)
+    with _index_lock:
+        if _ingests_running or generation != _index_generation:
+            return
+        get_response_cache().put(key, value)
 
 
 @asynccontextmanager
@@ -212,6 +245,7 @@ def feedback(request: FeedbackRequest, background: BackgroundTasks) -> Response:
 
 @app.post("/ingest", response_model=IngestResponse)
 def ingest() -> IngestResponse:
+    _begin_ingest()
     # Clear first so nothing answered from the old index is served mid-ingest.
     get_response_cache().clear()
     try:
@@ -219,6 +253,7 @@ def ingest() -> IngestResponse:
     finally:
         _refresh_fingerprint()
         get_response_cache().clear()
+        _end_ingest()
 
 
 @app.get("/health")

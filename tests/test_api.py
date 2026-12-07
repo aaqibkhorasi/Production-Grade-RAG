@@ -15,10 +15,15 @@ from pipeline.cache import get_response_cache
 
 client = TestClient(app)
 
+_real_refresh = main_module._refresh_fingerprint
+
+
 @pytest.fixture(autouse=True)
 def _fresh_cache(monkeypatch):
     get_response_cache().clear()
     monkeypatch.setattr(main_module, "_fingerprint", "fp")
+    # Entering the lifespan must not open a real Chroma index.
+    monkeypatch.setattr(main_module, "_refresh_fingerprint", lambda: None)
     yield
     get_response_cache().clear()
 
@@ -671,5 +676,34 @@ def test_startup_survives_unreadable_index(monkeypatch):
 
     monkeypatch.setattr(main_module, "get_chroma_collection", broken)
     monkeypatch.setattr(main_module, "_fingerprint", "stale")
+    monkeypatch.setattr(main_module, "_refresh_fingerprint", _real_refresh)
     with TestClient(app):
         assert main_module._fingerprint is None
+
+
+def test_answer_is_not_stored_if_an_ingest_ran_during_the_query():
+    stub = _stub_execute(_cacheable_result())
+
+    def overlapping(run, handle=None):
+        main_module._begin_ingest()
+        main_module._end_ingest()
+        yield from stub(run, handle)
+
+    with patch("api.main.execute", side_effect=overlapping):
+        _ask()
+    assert len(get_response_cache()) == 0
+
+
+def test_answer_is_not_stored_while_an_ingest_is_running():
+    stub = _stub_execute(_cacheable_result())
+
+    def overlapping(run, handle=None):
+        main_module._begin_ingest()
+        yield from stub(run, handle)
+
+    try:
+        with patch("api.main.execute", side_effect=overlapping):
+            _ask()
+        assert len(get_response_cache()) == 0
+    finally:
+        main_module._end_ingest()
