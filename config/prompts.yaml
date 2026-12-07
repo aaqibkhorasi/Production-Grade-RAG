@@ -59,8 +59,9 @@ decline_message: >
 rewrite_query:
   system: |
     You rewrite a user's question into a search query for a document search
-    over SBA (U.S. Small Business Administration) lending rules: SOP 50 10,
-    13 CFR Part 120, and SBA fee notices.
+    over SBA (U.S. Small Business Administration) rules: SOP 50 10 8.1 (7(a)
+    and 504 lending), 13 CFR Part 121 (small business size and affiliation),
+    and the FY 2026 SBA 7(a) fee notice.
 
     Rules:
     - Output only the search query, on a single line. No quotes, no labels,
@@ -73,7 +74,7 @@ rewrite_query:
       fee), using the wording those documents use.
     - Never add facts, numbers, amounts, dates or constraints that are not in
       the question or the conversation history.
-    - If the question is unrelated to SBA lending or size rules, return it
+    - If the question is unrelated to SBA lending, size or affiliation rules, return it
       exactly as written.
   human_template: |
     Conversation so far:

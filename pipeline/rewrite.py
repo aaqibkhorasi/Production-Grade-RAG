@@ -41,8 +41,9 @@ def rewrite_query(state: QueryState, chat_model=None) -> QueryState:
     try:
         model = chat_model if chat_model is not None else get_chat_model()
         response = model.invoke(messages)
-    except Exception:
-        logger.exception("rewrite_query: model call failed, searching on the original question")
+    except Exception as exc:
+        # Type only: provider errors can echo the request text.
+        logger.error("rewrite_query: model call failed (%s); searching with the original question", type(exc).__name__)
         return {**state, "rewrite_attempts": attempts, "llm_usage": with_llm_usage(state, "rewrite_query")}
 
     query = _clean(response.content)

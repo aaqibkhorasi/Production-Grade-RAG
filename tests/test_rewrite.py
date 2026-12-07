@@ -67,7 +67,7 @@ def test_rewrite_logs_no_text(caplog):
         rewrite_query({"question": secret_q, "history": [{"role": "human", "content": "narwhal-history"}]},
                       chat_model=_model(secret_out))
         failing = Mock()
-        failing.invoke.side_effect = RuntimeError("x")
+        failing.invoke.side_effect = RuntimeError(f"bad request: {secret_q}")
         rewrite_query({"question": secret_q}, chat_model=failing)
     assert secret_q not in caplog.text
     assert secret_out not in caplog.text

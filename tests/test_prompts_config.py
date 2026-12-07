@@ -46,3 +46,9 @@ def test_rewrite_query_prompt_has_system_and_placeholders():
     assert prompt["system"].strip()
     assert "{question}" in prompt["human_template"]
     assert "{history}" in prompt["human_template"]
+
+
+def test_rewrite_query_prompt_names_the_indexed_regulation():
+    system_prompt = _load_prompts()["rewrite_query"]["system"]
+    assert "Part 121" in system_prompt
+    assert "Part 120" not in system_prompt
