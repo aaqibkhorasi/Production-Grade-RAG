@@ -159,11 +159,11 @@ The fee notice is a PDF with no markup, so its headings are inferred heuristical
 | Faithfulness below threshold / mean | 10 of 20 / 0.673 | 8 of 18 / 0.710 |
 | Contextual Precision below threshold / mean | 0 of 18 / 0.984 | 0 of 17 / 0.984 |
 | Contextual Relevancy below threshold / mean | 5 of 20 / 0.735 | 3 of 18 / 0.767 |
-| Sections from the notice | finer split | 13 coarse sections |
+| Sections from the notice | not counted | 13 |
 
-The Docling means look better only because the failing cases drop out of the comparison: the denominators fell from 20 to 18, and the three declined cases are the ones that were not scored.
+The Faithfulness mean gain is explained by the dropped cases: without notice-04 and mt-02 the baseline mean is about 0.711, against 0.710 for Docling. Relevancy did improve slightly on some fee-notice cases (notice-03 0.70 to 1.00, notice-01 0.67 to 0.70, notice-02 0.42 to 0.45; baseline mean without the two dropped cases is about 0.753 against 0.767), but not enough to outweigh two new hard-gate failures and a worse notice-05 (0.25 to 0.17).
 
-**Cause.** Docling produced coarser sections than the heuristic split. It filed the "maturity of 12 months or less (Short-term loans): 0.25%" line under the heading "For loans with a maturity that exceeds 12 months, the Upfront Fees are:" — the same mis-filing the heading-splitting fix removed — and folded the manufacturer exception into a larger section, which diluted the chunk that answers the question.
+**Observed in the Docling output.** The "maturity of 12 months or less (Short-term loans): 0.25%" line sits under the heading "For loans with a maturity that exceeds 12 months, the Upfront Fees are:" — the same mis-filing the heading-splitting fix removed. The manufacturer sentence ("For loans to manufacturers (NAICS sectors 31-33) of $950,000 or less, the upfront fee is 0% (does not apply to MARC loans).") sits as one line at the end of the general "SBA Guaranty Fee (Upfront Fee):" section, with no heading of its own. Docling also produced 13 coarse sections where the heuristic split is finer. These are the likely cause of the extra declines and the worse notice-05, but that link was not isolated.
 
 **Decision.** The rule was to keep Docling only if no hard gate regressed and fee-notice relevancy or section paths improved. Three hard gates regressed and notice-05 got worse, so Docling is not adopted. The `.docling.md` file is not committed. The loader path and `scripts/convert_pdf_with_docling.py` stay; without the file they do nothing.
 
@@ -178,7 +178,7 @@ The loader uses the Markdown only when its recorded SHA-256 matches the PDF, so 
 
 ## Follow-up questions
 
-Three multi-turn cases (`mt-01` to `mt-03`) carry a `history` of earlier turns and a bare follow-up question. On the baseline, `mt-03` ("Is there an exception for manufacturers?" after a fee question) is declined because the follow-up alone scores below the grounding gate, and `mt-02` passes the hard gates but scores low on the tracked metrics (Faithfulness 0.00, Relevancy 0.42). `mt-03` is marked with `"known_failure"` in the golden set, which runs it as a non-strict xfail: it still executes and is recorded, and the build does not fail on it. Query rewriting (`REWRITE_MODE`) is the intended fix; remove the marker once it passes.
+Three multi-turn cases (`mt-01` to `mt-03`) carry a `history` of earlier turns and a bare follow-up question. On the baseline, `mt-03` ("Is there an exception for manufacturers?" after a fee question) is declined because the follow-up alone scores below the grounding gate, and `mt-02` passes the hard gates but scores low on the tracked metrics (Faithfulness 0.00, Relevancy 0.42). `mt-03` is marked with `"known_failure"` in the golden set, which runs it as a non-strict xfail: it still executes and is recorded, and the build does not fail on it. Planned query rewriting is the intended fix; remove the marker once it passes.
 
 ## The judge was not running deterministically
 
