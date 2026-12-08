@@ -40,6 +40,17 @@ def embedding_model_id() -> str:
     return os.getenv("EMBEDDING_MODEL_ID") or _DEFAULT_EMBEDDING_MODEL_IDS[_embedding_provider()]
 
 
+def embedding_signature() -> str:
+    """What produced a stored vector: provider and model id.
+
+    Ingestion reuses a stored vector only when its signature matches this one,
+    so switching provider (e.g. Bedrock to OpenAI with the same model name) or
+    model forces a re-embed. get_embedding_model passes no other settings; if
+    one is ever added (dimensions, normalisation), add it here too.
+    """
+    return f"{_embedding_provider()}:{embedding_model_id()}"
+
+
 def get_embedding_model():
     provider = _embedding_provider()
     model_id = embedding_model_id()

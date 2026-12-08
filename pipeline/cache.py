@@ -16,7 +16,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
 
-from config.settings import chat_model_id, embedding_model_id, rewrite_mode
+from config.settings import chat_model_id, embedding_signature, rewrite_mode
 from pipeline import grounding_gate, rerank, retrieve
 
 CACHED_FIELDS = (
@@ -57,7 +57,7 @@ def cache_key(question: str, fingerprint: str) -> str:
     parts = [
         normalise_question(question),
         chat_model_id(),
-        embedding_model_id(),
+        embedding_signature(),
         rerank.RERANK_MODEL_ID,
         prompts_hash,
         retrieve.TOP_K,

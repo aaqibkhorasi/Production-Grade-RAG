@@ -71,3 +71,22 @@ def test_chat_model_id_matches_provider_default_and_override(monkeypatch):
     assert chat_model_id() == "gpt-4o-mini"
     monkeypatch.setenv("CHAT_MODEL_ID", "custom")
     assert chat_model_id() == "custom"
+
+
+def test_embedding_signature_names_provider_and_model(monkeypatch):
+    from config.settings import embedding_signature
+
+    monkeypatch.delenv("EMBEDDING_PROVIDER", raising=False)
+    monkeypatch.delenv("EMBEDDING_MODEL_ID", raising=False)
+    monkeypatch.setenv("MODEL_PROVIDER", "bedrock")
+    assert embedding_signature() == "bedrock:amazon.titan-embed-text-v2:0"
+
+
+def test_embedding_signature_changes_with_provider_even_for_the_same_model_id(monkeypatch):
+    from config.settings import embedding_signature
+
+    monkeypatch.setenv("EMBEDDING_MODEL_ID", "same-name")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "openai")
+    openai_sig = embedding_signature()
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "ollama")
+    assert embedding_signature() != openai_sig

@@ -34,6 +34,7 @@ def _other_prompts(mp, tmp):
 KEY_COMPONENTS = {
     "chat_model": _set_env("CHAT_MODEL_ID", "model-b"),
     "embedding_model": _set_env("EMBEDDING_MODEL_ID", "embed-b"),
+    "embedding_provider": _set_env("EMBEDDING_PROVIDER", "ollama"),
     "rerank_model": _set_attr(rerank, "RERANK_MODEL_ID", "rerank-b"),
     "prompts": _other_prompts,
     "top_k": _set_attr(retrieve, "TOP_K", retrieve.TOP_K + 1),

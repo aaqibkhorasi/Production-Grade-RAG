@@ -3,7 +3,7 @@ import logging
 
 import chromadb
 
-from config.settings import embedding_model_id, get_embedding_model
+from config.settings import embedding_signature, get_embedding_model
 from ingestion.chunker import Chunk
 
 logger = logging.getLogger(__name__)
@@ -37,18 +37,19 @@ def _text_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _reusable_embeddings(collection, source_docs: set[str], model_id: str) -> dict[str, list[float]]:
+def _reusable_embeddings(collection, source_docs: set[str], signature: str) -> dict[str, list[float]]:
     """Embeddings already stored for these sources, keyed by text hash.
 
-    Only vectors made by the current embedding model are reusable. Chunks from
-    before this metadata existed carry no model id, so they are re-embedded once.
+    Only vectors made by the current provider and model (embedding_signature)
+    are reusable. Chunks stored before the signature existed carry no match, so
+    they are re-embedded once.
     """
     reusable: dict[str, list[float]] = {}
     for source_doc in source_docs:
         existing = collection.get(where={"source_doc": source_doc}, include=["embeddings", "metadatas"])
         for embedding, metadata in zip(existing["embeddings"], existing["metadatas"]):
             metadata = metadata or {}
-            if metadata.get("embedding_model") == model_id and metadata.get("text_sha256"):
+            if metadata.get("embedding_model") == signature and metadata.get("text_sha256"):
                 reusable[metadata["text_sha256"]] = list(embedding)
     return reusable
 
@@ -62,9 +63,9 @@ def upsert_chunks(chunks: list[Chunk], collection=None, persist_dir: str = "chro
     if not chunks:
         return 0
     collection = collection if collection is not None else get_chroma_collection(persist_dir)
-    model_id = embedding_model_id()
+    signature = embedding_signature()
     hashes = [_text_hash(c.text) for c in chunks]
-    vectors = _reusable_embeddings(collection, {c.source_doc for c in chunks}, model_id)
+    vectors = _reusable_embeddings(collection, {c.source_doc for c in chunks}, signature)
 
     missing = list(dict.fromkeys(h for h in hashes if h not in vectors))
     if missing:
@@ -84,7 +85,7 @@ def upsert_chunks(chunks: list[Chunk], collection=None, persist_dir: str = "chro
                 "program": c.program,
                 "chunk_index": c.chunk_index,
                 "heading_path": c.heading_path,
-                "embedding_model": model_id,
+                "embedding_model": signature,
                 "text_sha256": h,
             }
             for c, h in zip(chunks, hashes)
