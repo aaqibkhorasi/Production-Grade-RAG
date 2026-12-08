@@ -44,13 +44,15 @@ grounding_check:
     the question that was asked, not against the facts it happens to state,
     and respond NOT_GROUNDED.
   human_template: |
+    {question_block}
+
     Source context:
     {context}
 
     Draft answer:
     {answer}
 
-    Is the draft answer fully supported by the source context above?
+    Is the draft answer fully supported by the source context above, and does it answer the question?
 
 decline_message: >
   I don't have enough relevant information in the available documents to

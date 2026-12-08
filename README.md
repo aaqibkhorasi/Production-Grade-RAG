@@ -69,11 +69,11 @@ The query path itself is a LangGraph state machine:
 
 ```
 question ─▶ [rewrite_query] ─▶ retrieve ─▶ grounding_gate ─▶ generate ─▶ grounding_check ─▶ answer
-                │             │                             │
-                │             ▼ nothing relevant            ▼ not supported by context
-                │          decline                       decline
-                │
-                └─ vector search ∪ BM25 search ─▶ rerank ─▶ keep those near the top score
+                                   │             │                             │
+                                   │             ▼ nothing relevant            ▼ not supported by context
+                                   │          decline                       decline
+                                   │
+                                   └─ vector search ∪ BM25 search ─▶ rerank ─▶ keep those near the top score
 ```
 
 `rewrite_query` turns a follow-up into a standalone search query using the conversation history. With `REWRITE_MODE=always` it runs before every retrieval. With `on_weak` it runs once, only after a weak retrieval (the grounding gate declines) or when the generator reports insufficient context, and the search is then retried; a grounding-check failure never triggers a rewrite. `off` keeps the original pipeline. The default is `on_weak`, chosen by measurement (see [docs/evaluation.md](docs/evaluation.md#query-rewriting--measured-on_weak-adopted)); set `REWRITE_MODE=off` to roll back.
@@ -237,9 +237,9 @@ Interactive docs are at <http://localhost:8000/docs>.
 
 ### Response cache
 
-Repeat first questions are answered from an in-memory cache, so a popular question costs one pipeline run, not many. Only the first question of a conversation is cached (follow-ups depend on history), and only stable outcomes: a grounded answer, or a decline by the retrieval gate. A decline by the grounding check is not kept, because it can come from a transient error. The cache stores the answer, citations, scores and retrieved chunks, never anything about the user.
+Repeat first questions are answered from an in-memory cache, so a popular question costs one pipeline run, not many. Only the first question of a conversation is cached (follow-ups depend on history), and only stable outcomes: a grounded answer, or a decline by the retrieval gate. A decline by the grounding check is not kept, because it can come from a transient error, and neither is a run whose query rewrite failed, because the retry that might have answered never ran. The cache stores the answer, citations, scores and retrieved chunks, never anything about the user.
 
-The key is the normalised question (case, whitespace, Unicode form, trailing `?`) plus everything that shapes an answer: chat, embedding and rerank model ids, the prompts file, the retrieval and grounding-gate tuning constants, and a fingerprint of the index. Change any of them and the old entries are not found. The index fingerprint hashes the chunk count and chunk ids, not their text, so edited content that keeps the same ids does not change it. That is why `POST /ingest` clears the cache and recomputes the fingerprint. If you re-ingest with `python -m ingestion.orchestrator` while the API is running, restart the API (or call `POST /ingest`) to drop old answers. A cache hit still gets a short trace (no node spans, no token usage) with `cache_hit: true`, and streams a single `cache` progress step.
+The key is the normalised question (case, whitespace, Unicode form, trailing `?`) plus everything that shapes an answer: chat, embedding and rerank model ids, the prompts file, the retrieval and grounding-gate tuning constants, and a fingerprint of the index (an empty index has none, so nothing is cached until the first ingest). Change any of them and the old entries are not found. The index fingerprint hashes the chunk count and chunk ids, not their text, so edited content that keeps the same ids does not change it. That is why `POST /ingest` clears the cache and recomputes the fingerprint. If you re-ingest with `python -m ingestion.orchestrator` while the API is running, restart the API (or call `POST /ingest`) to drop old answers and to rebuild the in-process keyword (BM25) index, which the CLI cannot reach. A cache hit still gets a short trace (no node spans, no token usage) with `cache_hit: true`, and streams a single `cache` progress step.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -332,6 +332,18 @@ The eval job needs three repository secrets (**Settings → Secrets and variable
 Note that CI rebuilds the index from scratch on every run and makes real Bedrock calls, so each run takes about 10 minutes and costs real money.
 
 **Reading the results.** The eval job writes a table to the GitHub Actions **job summary**, so every case's tracked-metric scores render on the run page — no expanding steps or scrolling the log. Scores below threshold are flagged, judge errors are listed separately, and the footer gives the count below threshold and the mean per metric. The same table prints to the terminal after a local `pytest eval/`.
+
+## Before deploying publicly
+
+The app is built to run locally or behind a trusted network. These gaps need closing before it faces the public internet:
+
+1. **`/ingest` is unauthenticated.** Anyone can trigger a full re-embed (cost), degrade answers while it runs, or interrupt it. Remove the route from the public app and run ingestion as an offline job, or require an admin bearer token and return 409 while an ingest is running.
+2. **No rate limiting or spend controls.** `/query`, `/query/stream` and `/feedback` are unlimited, and one question can make several Bedrock calls. Add per-IP limits at the edge (or in-app), a global concurrency cap, and AWS Budgets and CloudWatch alarms on Bedrock spend.
+3. **Over-broad IAM.** Use a least-privilege runtime role, a separate CI principal and a one-time admin session for guardrail setup, never an administrator key. The policy is in [docs/deployment.md](docs/deployment.md); the `bedrock:Rerank` resource scoping should be confirmed there.
+4. **State is per process.** The response cache, the index fingerprint, the ingest counters and the BM25 index live in one process, and Chroma on a shared mount is not built for several writers. Run a single worker. To scale out, version the index in the collection metadata and move the cache to a shared store.
+5. **No request timeouts.** The chat model and rerank clients set no connect or read timeouts, and sync endpoints share a bounded thread pool, so a Bedrock slowdown can stall the app (including `/health`). Set botocore timeouts and a small retry budget on both clients, and a request timeout at the edge.
+6. **The container runs as root and has no proxy settings.** Add a non-root `USER`, and pass uvicorn's proxy flags (`--proxy-headers`, `--forwarded-allow-ips`) so per-IP limits see client addresses.
+7. **Secrets come from `.env`.** Inject credentials through the platform's role or secret manager instead of long-lived keys in a file.
 
 ## Known limitations
 

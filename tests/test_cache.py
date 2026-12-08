@@ -1,7 +1,7 @@
 import pytest
 
 from pipeline import cache as cache_mod
-from pipeline import retrieve
+from pipeline import grounding_gate, rerank, retrieve
 from pipeline.cache import (
     ResponseCache,
     cache_enabled,
@@ -16,16 +16,49 @@ def test_normalise_question():
     assert normalise_question("ﬁee") == normalise_question("fiee")
 
 
-def test_cache_key_changes_with_each_input(monkeypatch):
-    monkeypatch.setenv("CHAT_MODEL_ID", "model-a")
+def _set_env(name, value):
+    return lambda mp, tmp: mp.setenv(name, value)
+
+
+def _set_attr(module, name, value):
+    return lambda mp, tmp: mp.setattr(module, name, value)
+
+
+def _other_prompts(mp, tmp):
+    other = tmp / "prompts.yaml"
+    other.write_text("different: prompts\n")
+    mp.setattr(cache_mod, "_PROMPTS_PATH", other)
+
+
+# One entry per component listed in pipeline.cache.cache_key.
+KEY_COMPONENTS = {
+    "chat_model": _set_env("CHAT_MODEL_ID", "model-b"),
+    "embedding_model": _set_env("EMBEDDING_MODEL_ID", "embed-b"),
+    "rerank_model": _set_attr(rerank, "RERANK_MODEL_ID", "rerank-b"),
+    "prompts": _other_prompts,
+    "top_k": _set_attr(retrieve, "TOP_K", retrieve.TOP_K + 1),
+    "candidate_k": _set_attr(retrieve, "CANDIDATE_K", retrieve.CANDIDATE_K + 1),
+    "relevance_ratio": _set_attr(retrieve, "RELEVANCE_RATIO", 0.5),
+    "cross_source_tie_ratio": _set_attr(retrieve, "CROSS_SOURCE_TIE_RATIO", 0.5),
+    "gate_threshold": _set_attr(grounding_gate, "GROUNDING_GATE_THRESHOLD", grounding_gate.GROUNDING_GATE_THRESHOLD + 0.1),
+    "rewrite_mode": _set_env("REWRITE_MODE", "always"),
+}
+
+
+def test_cache_key_normalises_the_question_and_changes_with_the_fingerprint():
     base = cache_key("what is the fee?", "fp1")
     assert cache_key("What is the fee", "fp1") == base
+    assert cache_key("what is the cost?", "fp1") != base
     assert cache_key("what is the fee?", "fp2") != base
-    monkeypatch.setenv("CHAT_MODEL_ID", "model-b")
-    assert cache_key("what is the fee?", "fp1") != base
+
+
+@pytest.mark.parametrize("component", sorted(KEY_COMPONENTS))
+def test_cache_key_changes_with_each_component(component, monkeypatch, tmp_path):
     monkeypatch.setenv("CHAT_MODEL_ID", "model-a")
-    assert cache_key("what is the fee?", "fp1") == base
-    monkeypatch.setattr(retrieve, "RELEVANCE_RATIO", 0.5)
+    monkeypatch.setenv("EMBEDDING_MODEL_ID", "embed-a")
+    monkeypatch.setenv("REWRITE_MODE", "off")
+    base = cache_key("what is the fee?", "fp1")
+    KEY_COMPONENTS[component](monkeypatch, tmp_path)
     assert cache_key("what is the fee?", "fp1") != base
 
 
@@ -84,6 +117,10 @@ def test_index_fingerprint():
     assert index_fingerprint(_Coll(["b", "a"])) == index_fingerprint(_Coll(["a", "b"]))
     assert index_fingerprint(_Coll(["a"])) != index_fingerprint(_Coll(["a", "b"]))
     assert index_fingerprint(_BrokenColl()) is None
+
+
+def test_index_fingerprint_is_none_for_an_empty_index():
+    assert index_fingerprint(_Coll([])) is None
 
 
 def test_cache_enabled_env(monkeypatch):

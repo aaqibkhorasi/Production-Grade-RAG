@@ -26,3 +26,12 @@ def test_known_failure_is_a_reason_on_an_answerable_case():
     for case in flagged:
         assert isinstance(case["known_failure"], str) and case["known_failure"].strip(), case["id"]
         assert case["category"] == "answerable", case["id"]
+
+
+def test_answerable_cases_carry_the_fields_the_eval_indexes_directly():
+    answerable = [c for c in GOLDEN if c["category"] == "answerable"]
+    assert answerable
+    for case in answerable:
+        for field in ("reference_answer", "expected_source_doc"):
+            value = case.get(field)
+            assert isinstance(value, str) and value.strip(), f"{case['id']} needs a non-empty {field}"

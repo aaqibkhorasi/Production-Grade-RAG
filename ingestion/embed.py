@@ -16,6 +16,18 @@ def delete_chunks_for_source(source_doc: str, collection=None, persist_dir: str 
     collection.delete(where={"source_doc": source_doc})
 
 
+def delete_stale_chunks_for_source(
+    source_doc: str, keep_ids: list[str], collection=None, persist_dir: str = "chroma_db"
+) -> int:
+    """Delete this source's chunks whose ids are not in keep_ids; return how many."""
+    collection = collection if collection is not None else get_chroma_collection(persist_dir)
+    existing = collection.get(where={"source_doc": source_doc}, include=[])["ids"]
+    stale = sorted(set(existing) - set(keep_ids))
+    if stale:
+        collection.delete(ids=stale)
+    return len(stale)
+
+
 def upsert_chunks(chunks: list[Chunk], collection=None, persist_dir: str = "chroma_db") -> int:
     if not chunks:
         return 0

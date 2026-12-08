@@ -44,3 +44,63 @@ def test_rerank_does_not_log_question_text(caplog):
 
     assert "123-45-6789" not in caplog.text
     assert "question_chars=" in caplog.text
+
+
+PLANTED_SECRET = "planted-secret-key-9f8e7d"
+
+
+def test_failing_rerank_does_not_log_the_exception_message(caplog):
+    client = Mock()
+    client.meta.region_name = "us-east-1"
+    client.rerank.side_effect = RuntimeError(f"ValidationException: {PLANTED_SECRET}")
+
+    caplog.set_level(logging.DEBUG)
+    try:
+        rerank(SENSITIVE_QUESTION, [{"chunk_id": "a", "text": "x", "metadata": {}}], top_k=1, client=client)
+    except RuntimeError:
+        pass
+
+    assert PLANTED_SECRET not in caplog.text
+
+
+def test_failing_generate_does_not_log_the_exception_message(caplog):
+    from pipeline.generate import generate
+
+    model = Mock()
+    model.invoke.side_effect = RuntimeError(f"ValidationException: {PLANTED_SECRET}")
+
+    caplog.set_level(logging.DEBUG)
+    try:
+        generate({"question": SENSITIVE_QUESTION, "retrieved_chunks": []}, chat_model=model)
+    except RuntimeError:
+        pass
+
+    assert PLANTED_SECRET not in caplog.text
+
+
+def test_failing_generate_through_the_api_never_logs_the_exception_message(caplog):
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+
+    chunk = {"source_doc": "sop.docx", "effective_date": "2026-10-01", "program": "core", "chunk_text": "t", "heading_path": ""}
+    model = Mock()
+    model.invoke.side_effect = RuntimeError(f"ValidationException: {PLANTED_SECRET} {SENSITIVE_QUESTION}")
+
+    def fake_retrieve(state, collection=None):
+        return {**state, "retrieved_chunks": [chunk], "top_rerank_score": 0.9, "kept_scores": [0.9]}
+
+    caplog.set_level(logging.DEBUG)
+    with (
+        patch("pipeline.graph.retrieve", side_effect=fake_retrieve),
+        patch("pipeline.generate.get_chat_model", return_value=model),
+        patch("api.main._cacheable", return_value=False),
+    ):
+        client = TestClient(app)
+        for path in ("/query", "/query/stream"):
+            response = client.post(path, json={"question": SENSITIVE_QUESTION})
+            assert PLANTED_SECRET not in response.text
+            assert response.status_code == 500 or "event: error" in response.text
+
+    assert PLANTED_SECRET not in caplog.text
+    assert "123-45-6789" not in caplog.text

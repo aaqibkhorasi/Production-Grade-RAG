@@ -24,6 +24,23 @@ def _insufficient_context_marker() -> str:
     return yaml.safe_load(_PROMPTS_PATH.read_text())["insufficient_context_marker"].strip()
 
 
+def _question_block(state: QueryState) -> str:
+    """What the judge checks the draft against. A rewritten query is already
+    standalone. Otherwise a follow-up such as "and if the maturity is 12 months
+    or less?" means nothing on its own, so the judge also gets the earlier user
+    questions -- the same two turns retrieval folds in. Assistant turns are left
+    out: they are claims, not the question."""
+    search_query = state.get("search_query")
+    if search_query:
+        return f"Question: {search_query}"
+    question = state.get("question", "")
+    earlier = [turn["content"] for turn in state.get("history") or [] if turn.get("role") == "human"][-2:]
+    if not earlier:
+        return f"Question: {question}"
+    lines = "\n".join(f"- {turn}" for turn in earlier)
+    return f"Earlier questions in this conversation:\n{lines}\nFollow-up question: {question}"
+
+
 def grounding_check(state: QueryState, chat_model=None) -> QueryState:
     """Post-generation verification: does the draft answer's content actually
     follow from the retrieved chunks? Fail-closed -- any error, exception, or
@@ -45,7 +62,9 @@ def grounding_check(state: QueryState, chat_model=None) -> QueryState:
         logger.info("grounding_check: generator reported insufficient context, declining")
         return {**state, "answer": _decline_message(), "citations": [], "grounded": False}
     context = _format_context(chunks)
-    human = prompt["human_template"].format(answer=state.get("answer", ""), context=context)
+    human = prompt["human_template"].format(
+        question_block=_question_block(state), answer=state.get("answer", ""), context=context
+    )
     model = chat_model if chat_model is not None else get_chat_model()
 
     grounded = False
@@ -54,8 +73,12 @@ def grounding_check(state: QueryState, chat_model=None) -> QueryState:
         response = model.invoke([("system", prompt["system"]), ("human", human)])
         verdict = (response.content or "").strip().upper()
         grounded = verdict.startswith("GROUNDED")
-    except Exception:
-        logger.exception("grounding_check: model call failed, defaulting to not grounded (fail-closed)")
+    except Exception as exc:
+        # Type only: provider errors can echo the request text.
+        logger.error(
+            "grounding_check: model call failed (%s), defaulting to not grounded (fail-closed)",
+            type(exc).__name__,
+        )
 
     # The judge was called (even if it failed), so record the call; counts are
     # None when the response carried no usage or never arrived.
