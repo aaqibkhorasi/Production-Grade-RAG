@@ -12,13 +12,22 @@ from pathlib import Path
 import pytest
 
 from config import env
+from api import limits
 from pipeline import observability, pii
+
+# Tests that call POST /ingest send this; see tests/test_api.py.
+TEST_INGEST_TOKEN = "t" * 32
 
 _ISOLATED_VARS = (
     "PII_MASKING",
     "LANGFUSE_TRACING_ENVIRONMENT",
     "GIT_SHA",
     "REWRITE_MODE",
+    "INGEST_TOKEN",
+    "QUERY_RATE_LIMIT_PER_MINUTE",
+    "FEEDBACK_RATE_LIMIT_PER_MINUTE",
+    "MAX_CONCURRENT_QUERIES",
+    "BEDROCK_READ_TIMEOUT_SECONDS",
 )
 _ISOLATED_PREFIXES = ("LANGFUSE_", "PII_GUARDRAIL_")
 
@@ -38,4 +47,7 @@ def _offline_environment(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(observability, "client_factory", _no_real_client)
     monkeypatch.setattr(observability, "_client_cache", None)
     pii.clear_mask_cache()
+    monkeypatch.setenv("INGEST_TOKEN", TEST_INGEST_TOKEN)
+    limits.query_limiter.reset()
+    limits.feedback_limiter.reset()
     yield

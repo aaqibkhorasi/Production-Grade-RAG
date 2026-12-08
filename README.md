@@ -210,7 +210,7 @@ cp .env.example .env    # edit it as above first
 docker compose up --build
 ```
 
-One `app` service on <http://localhost:8000>, built from a multi-stage `Dockerfile` that compiles the web app and serves it from FastAPI. Pass `--build-arg GIT_SHA=$(git rev-parse HEAD)` to `docker build` to tag traces with the commit; it defaults to `unknown`. `chroma_db/` and `data/` are bind-mounted, so an index you built on the host is reused — if you have not built one yet, call `POST /ingest` once the API is up.
+One `app` service on <http://localhost:8000>, built from a multi-stage `Dockerfile` that compiles the web app and serves it from FastAPI. Pass `--build-arg GIT_SHA=$(git rev-parse HEAD)` to `docker build` to tag traces with the commit; it defaults to `unknown`. `chroma_db/` and `data/` are bind-mounted, so an index you built on the host is reused. If you have not built one yet, run `docker compose exec app python -m ingestion.orchestrator` and restart the service, or set `INGEST_TOKEN` and call `POST /ingest` (see [Limits and access](#limits-and-access)). The container runs as an unprivileged user (uid 1000); on Linux the bind-mounted directories must be writable by it (`sudo chown -R 1000 chroma_db data`).
 
 ## API
 
@@ -218,7 +218,7 @@ One `app` service on <http://localhost:8000>, built from a multi-stage `Dockerfi
 | --- | --- | --- |
 | `/query` | POST | Ask a question, get answer + citations + grounded flag + confidence + `trace_id` |
 | `/query/stream` | POST | Same, delivered as Server-Sent Events (`progress`, `citations`, `token`, `grounded`, `confidence`, `trace`, `done`) |
-| `/ingest` | POST | Rebuild the index from `data/raw/` |
+| `/ingest` | POST | Rebuild the index from `data/raw/`. Needs `Authorization: Bearer $INGEST_TOKEN`; off when `INGEST_TOKEN` is unset |
 | `/health` | GET | Liveness plus whether the index is loaded |
 | `/meta` | GET | Corpus sources and app metadata shown in the UI |
 | `/feedback` | POST | Record a thumbs up/down on an answer |
@@ -262,6 +262,19 @@ The key is the normalised question (case, whitespace, Unicode form, trailing `?`
 | `REWRITE_MODE` | `on_weak` | Query rewriting: `off`, `on_weak` or `always`. Part of the cache key. |
 
 The cache lives in the API process, so it starts empty after a restart and is not shared between workers. Malformed values fail at startup.
+
+### Limits and access
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `INGEST_TOKEN` | unset | Bearer token for `POST /ingest`, at least 32 characters (`python -c 'import secrets; print(secrets.token_urlsafe(32))'`). Unset turns the route off (403). A second ingest while one runs gets 409. |
+| `QUERY_RATE_LIMIT_PER_MINUTE` | `20` | Per client address, shared by `/query` and `/query/stream`. Over the limit: 429 with `Retry-After`. `0` turns it off. |
+| `FEEDBACK_RATE_LIMIT_PER_MINUTE` | `60` | Per client address, for `/feedback`. |
+| `MAX_CONCURRENT_QUERIES` | `4` | Pipeline runs at once across all clients. Beyond it: 503 with `Retry-After: 5`, rather than queueing behind Bedrock. `0` removes the cap. |
+| `BEDROCK_READ_TIMEOUT_SECONDS` | `30` | Read timeout for the chat, embedding and rerank clients (connect timeout 5 s, at most 3 attempts). A normal call takes 0.3–3 s. |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Read by uvicorn: the proxies whose `X-Forwarded-For` it trusts. Behind a load balancer, set it to that address, or every client shares the proxy's rate limit. Never `*` when the app is reachable directly. |
+
+Like the cache, the limits are per process: exact with one worker, per-worker with several. Malformed values fail at startup.
 
 ## Observability & privacy
 
@@ -366,12 +379,12 @@ Note that CI rebuilds the index from scratch on every run and makes real Bedrock
 
 The app is built to run locally or behind a trusted network. These gaps need closing before it faces the public internet:
 
-1. **`/ingest` is unauthenticated.** Anyone can trigger a re-ingest, which degrades answers while it runs and can be interrupted. Unchanged chunks reuse their stored embeddings, so the cost is low, but the disruption is not. Remove the route from the public app and run ingestion as an offline job, or require an admin bearer token and return 409 while an ingest is running.
-2. **No rate limiting or spend controls.** `/query`, `/query/stream` and `/feedback` are unlimited, and one question can make several Bedrock calls. Add per-IP limits at the edge (or in-app), a global concurrency cap, and AWS Budgets and CloudWatch alarms on Bedrock spend.
-3. **Over-broad IAM.** Scoped policies for the app and for CI are in [`infra/iam/`](infra/iam/), checked with IAM Access Analyzer and the policy simulator. Swapping an administrator key for them is a manual step: [docs/deployment.md](docs/deployment.md#replace-the-admin-key). In a real deployment, use an instance or task role and GitHub OIDC rather than access keys.
+1. **No spend alarms.** The app limits requests per client and runs at most `MAX_CONCURRENT_QUERIES` at once (see [Limits and access](#limits-and-access)), but nothing alerts on cost. Add an AWS Budget and a CloudWatch alarm on Bedrock spend, and rate limits at the edge as well, since the in-app ones are per process.
+2. **TLS and the proxy.** The app speaks plain HTTP. Put it behind a TLS-terminating proxy or load balancer and set `FORWARDED_ALLOW_IPS` to that proxy's address, so per-client limits see real client addresses.
+3. **Long-lived access keys.** The app and CI use least-privilege IAM users ([`infra/iam/`](infra/iam/), setup in [docs/deployment.md](docs/deployment.md#replace-the-admin-key)), but with static keys. In a real deployment, use an instance or task role for the app and GitHub OIDC for CI.
 4. **State is per process.** The response cache, the index fingerprint, the ingest counters and the BM25 index live in one process, and Chroma on a shared mount is not built for several writers. Run a single worker. To scale out, version the index in the collection metadata and move the cache to a shared store.
-5. **No request timeouts.** The chat model and rerank clients set no connect or read timeouts, and sync endpoints share a bounded thread pool, so a Bedrock slowdown can stall the app (including `/health`). Set botocore timeouts and a small retry budget on both clients, and a request timeout at the edge.
-6. **The container runs as root and has no proxy settings.** Add a non-root `USER`, and pass uvicorn's proxy flags (`--proxy-headers`, `--forwarded-allow-ips`) so per-IP limits see client addresses.
+5. **No request timeout at the edge.** Each Bedrock call is bounded (5 s connect, 30 s read, 3 attempts), but a whole question makes several calls, so set an overall request timeout at the proxy.
+6. **`/ingest` over HTTP.** It now needs a bearer token and refuses to run twice at once, but while it runs answers come from a half-built index. Prefer leaving `INGEST_TOKEN` unset in production and running ingestion as an offline job followed by a restart.
 7. **Secrets come from `.env`.** Inject credentials through the platform's role or secret manager instead of long-lived keys in a file.
 
 ## Known limitations

@@ -1,6 +1,13 @@
+import pytest
 from unittest.mock import patch
 
 from config.settings import get_chat_model, get_embedding_model
+
+
+def _assert_bounded(config):
+    assert config.connect_timeout == 5
+    assert config.read_timeout == 30
+    assert config.retries == {"total_max_attempts": 3, "mode": "standard"}
 
 
 def test_get_chat_model_defaults_to_bedrock(monkeypatch):
@@ -8,11 +15,10 @@ def test_get_chat_model_defaults_to_bedrock(monkeypatch):
     monkeypatch.delenv("CHAT_MODEL_ID", raising=False)
     with patch("config.settings.init_chat_model") as mock_init:
         get_chat_model()
-        mock_init.assert_called_once_with(
-            "us.anthropic.claude-haiku-4-5-20251001-v1:0",
-            model_provider="bedrock",
-            temperature=0,
-        )
+        args, kwargs = mock_init.call_args
+        assert args == ("us.anthropic.claude-haiku-4-5-20251001-v1:0",)
+        assert kwargs["model_provider"] == "bedrock" and kwargs["temperature"] == 0
+        _assert_bounded(kwargs["config"])
 
 
 def test_get_chat_model_respects_provider_override(monkeypatch):
@@ -33,7 +39,9 @@ def test_get_embedding_model_defaults_to_bedrock(monkeypatch):
     monkeypatch.delenv("EMBEDDING_MODEL_ID", raising=False)
     with patch("config.settings.BedrockEmbeddings") as mock_embeddings:
         get_embedding_model()
-        mock_embeddings.assert_called_once_with(model_id="amazon.titan-embed-text-v2:0")
+        kwargs = mock_embeddings.call_args.kwargs
+        assert kwargs["model_id"] == "amazon.titan-embed-text-v2:0"
+        _assert_bounded(kwargs["config"])
 
 
 def test_get_embedding_model_follows_model_provider_by_default(monkeypatch):
@@ -51,7 +59,9 @@ def test_get_embedding_model_respects_explicit_embedding_provider_override(monke
     monkeypatch.delenv("EMBEDDING_MODEL_ID", raising=False)
     with patch("config.settings.BedrockEmbeddings") as mock_embeddings:
         get_embedding_model()
-        mock_embeddings.assert_called_once_with(model_id="amazon.titan-embed-text-v2:0")
+        kwargs = mock_embeddings.call_args.kwargs
+        assert kwargs["model_id"] == "amazon.titan-embed-text-v2:0"
+        _assert_bounded(kwargs["config"])
 
 
 def test_get_embedding_model_openai_provider(monkeypatch):
@@ -90,3 +100,30 @@ def test_embedding_signature_changes_with_provider_even_for_the_same_model_id(mo
     openai_sig = embedding_signature()
     monkeypatch.setenv("EMBEDDING_PROVIDER", "ollama")
     assert embedding_signature() != openai_sig
+
+
+def test_bedrock_read_timeout_can_be_overridden(monkeypatch):
+    from config.settings import bedrock_client_config
+
+    monkeypatch.setenv("BEDROCK_READ_TIMEOUT_SECONDS", "90")
+    assert bedrock_client_config().read_timeout == 90
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "soon"])
+def test_bad_bedrock_read_timeout_is_rejected(monkeypatch, value):
+    from config.settings import bedrock_client_config
+
+    monkeypatch.setenv("BEDROCK_READ_TIMEOUT_SECONDS", value)
+    with pytest.raises(ValueError, match="BEDROCK_READ_TIMEOUT_SECONDS"):
+        bedrock_client_config()
+
+
+def test_rerank_client_gets_the_bounded_config(monkeypatch):
+    from pipeline import rerank
+
+    monkeypatch.delenv("BEDROCK_READ_TIMEOUT_SECONDS", raising=False)
+    with patch("pipeline.rerank.boto3.client") as make_client:
+        make_client.return_value.meta.region_name = "us-east-1"
+        make_client.return_value.rerank.return_value = {"results": []}
+        rerank.rerank("q", [{"text": "a"}], top_k=1)
+    _assert_bounded(make_client.call_args.kwargs["config"])

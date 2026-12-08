@@ -14,6 +14,7 @@ from api.main import app
 from pipeline.cache import get_response_cache
 
 client = TestClient(app)
+INGEST_AUTH = {"Authorization": "Bearer " + "t" * 32}
 
 _real_refresh = main_module._refresh_fingerprint
 
@@ -154,7 +155,7 @@ def test_query_stream_endpoint_passes_history_through_to_the_runner():
 
 def test_ingest_endpoint_returns_chunk_count():
     with patch("api.main.run_ingestion", return_value=42):
-        response = client.post("/ingest")
+        response = client.post("/ingest", headers=INGEST_AUTH)
 
     assert response.status_code == 200
     assert response.json() == {"chunks_ingested": 42}
@@ -495,8 +496,11 @@ def test_stream_generator_close_hands_record_query_to_a_worker(monkeypatch):
     monkeypatch.setattr("api.main.record_query", lambda run, h: calls.append(threading.get_ident()))
     monkeypatch.setattr("api.main.execute", _stub_execute(_ok_result()))
 
+    from api.limits import acquire_query_slot, query_slots
+
     run = main_module._new_run(main_module.QueryRequest(question="q"))
-    source = main_module._stream_events(run, object())
+    slot = acquire_query_slot()
+    source = main_module._stream_events(run, object(), slot)
     next(source)  # first progress event; the generator is now suspended inside the try
     source.close()
     for thread in [t for t in threading.enumerate() if t.name == "record-query"]:
@@ -504,6 +508,7 @@ def test_stream_generator_close_hands_record_query_to_a_worker(monkeypatch):
 
     assert len(calls) == 1
     assert calls[0] != threading.get_ident()
+    assert query_slots.running == 0  # closing the stream frees its query slot
 
 
 def test_feedback_schedules_score_feedback(monkeypatch):
@@ -621,7 +626,7 @@ def test_ingest_clears_cache():
         "api.main._refresh_fingerprint"
     ) as refresh:
         _ask()
-        client.post("/ingest")
+        client.post("/ingest", headers=INGEST_AUTH)
         _ask()
 
     assert len(stub.runs) == 2
@@ -749,7 +754,7 @@ def test_failed_ingest_clear_does_not_leave_ingest_marked_running(monkeypatch):
     monkeypatch.setattr(main_module, "_ingests_running", 0)
     with patch("pipeline.cache.ResponseCache.clear", broken_clear), patch("api.main.run_ingestion", return_value=1):
         with pytest.raises(RuntimeError):
-            client.post("/ingest")
+            client.post("/ingest", headers=INGEST_AUTH)
     assert main_module._ingests_running == 0
 
 
@@ -799,3 +804,97 @@ def test_failed_query_logs_type_only_and_returns_generic_500(caplog):
         assert "planted-secret" not in response.text
     assert "planted-secret" not in caplog.text
     assert "RuntimeError" in caplog.text
+
+
+# --- ingest auth, rate limits, concurrency cap ------------------------------
+
+def test_ingest_is_off_without_a_configured_token(monkeypatch):
+    monkeypatch.delenv("INGEST_TOKEN")
+    with patch("api.main.run_ingestion") as run:
+        response = client.post("/ingest", headers=INGEST_AUTH)
+    assert response.status_code == 403
+    run.assert_not_called()
+
+
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}, {"Authorization": "t" * 32},
+                                     {"Authorization": "Basic " + "t" * 32}])
+def test_ingest_rejects_a_missing_or_wrong_token(headers):
+    with patch("api.main.run_ingestion") as run:
+        response = client.post("/ingest", headers=headers)
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    run.assert_not_called()
+
+
+def test_second_ingest_while_one_runs_gets_409():
+    assert main_module._ingest_lock.acquire(blocking=False)
+    try:
+        with patch("api.main.run_ingestion") as run:
+            response = client.post("/ingest", headers=INGEST_AUTH)
+        assert response.status_code == 409
+        run.assert_not_called()
+    finally:
+        main_module._ingest_lock.release()
+
+
+def test_app_refuses_to_start_with_a_short_ingest_token(monkeypatch):
+    monkeypatch.setenv("INGEST_TOKEN", "short")
+    with pytest.raises(ValueError, match="INGEST_TOKEN"):
+        with TestClient(app):
+            pass
+
+
+def test_app_refuses_to_start_with_a_malformed_limit(monkeypatch):
+    monkeypatch.setenv("QUERY_RATE_LIMIT_PER_MINUTE", "lots")
+    with pytest.raises(ValueError, match="QUERY_RATE_LIMIT_PER_MINUTE"):
+        with TestClient(app):
+            pass
+
+
+@pytest.mark.parametrize("path", ["/query", "/query/stream"])
+def test_query_rate_limit_returns_429_with_retry_after(monkeypatch, path):
+    monkeypatch.setenv("QUERY_RATE_LIMIT_PER_MINUTE", "2")
+    with patch("api.main.execute", side_effect=_stub_execute(_ok_result())):
+        assert _ask(path=path).status_code == 200
+        assert _ask(path=path).status_code == 200
+        limited = _ask(path=path)
+    assert limited.status_code == 429
+    assert 1 <= int(limited.headers["Retry-After"]) <= 60
+
+
+def test_feedback_has_its_own_limit(monkeypatch):
+    monkeypatch.setenv("FEEDBACK_RATE_LIMIT_PER_MINUTE", "1")
+    monkeypatch.setattr("api.main.score_feedback", lambda *a: None)
+    body = {"trace_id": "c" * 32, "value": 1}
+    assert client.post("/feedback", json=body).status_code == 204
+    assert client.post("/feedback", json=body).status_code == 429
+
+
+@pytest.mark.parametrize("path", ["/query", "/query/stream"])
+def test_busy_service_returns_503_and_frees_the_slot_after(monkeypatch, path):
+    from api.limits import query_slots
+
+    monkeypatch.setenv("MAX_CONCURRENT_QUERIES", "1")
+    assert query_slots.try_acquire()  # another request is running
+    try:
+        busy = _ask(path=path)
+    finally:
+        query_slots.release()
+    assert busy.status_code == 503
+    assert busy.headers["Retry-After"] == "5"
+
+    with patch("api.main.execute", side_effect=_stub_execute(_ok_result())):
+        assert _ask(path=path).status_code == 200
+    assert query_slots.running == 0
+
+
+def test_failed_query_still_frees_its_slot():
+    from api.limits import query_slots
+
+    def boom(run, handle=None):
+        raise RuntimeError("bedrock down")
+        yield  # pragma: no cover
+
+    with patch("api.main.execute", side_effect=boom), patch("api.main.record_query"):
+        assert _ask().status_code == 500
+    assert query_slots.running == 0

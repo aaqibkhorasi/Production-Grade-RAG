@@ -4,6 +4,8 @@ import time
 
 import boto3
 
+from config.settings import bedrock_client_config
+
 RERANK_MODEL_ID = "cohere.rerank-v3-5:0"
 
 logger = logging.getLogger(__name__)
@@ -23,7 +25,9 @@ def rerank(question: str, candidates: list[dict], top_k: int, client=None) -> li
     # AWS_REGION -- which this project standardizes on everywhere else (see
     # .env.example). Locally that gap is masked by ~/.aws/config having a
     # default region; a clean CI runner has neither, so pass it explicitly.
-    client = client if client is not None else boto3.client("bedrock-agent-runtime", region_name=os.getenv("AWS_REGION"))
+    client = client if client is not None else boto3.client(
+        "bedrock-agent-runtime", region_name=os.getenv("AWS_REGION"), config=bedrock_client_config()
+    )
     model_arn = f"arn:aws:bedrock:{client.meta.region_name}::foundation-model/{RERANK_MODEL_ID}"
 
     response = client.rerank(
