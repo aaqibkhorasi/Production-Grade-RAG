@@ -1,6 +1,7 @@
 import os
 from typing import Literal
 
+from botocore.config import Config
 from langchain.chat_models import init_chat_model
 from langchain_aws import BedrockEmbeddings
 from langchain_ollama import OllamaEmbeddings
@@ -22,6 +23,32 @@ _DEFAULT_EMBEDDING_MODEL_IDS = {
 }
 
 
+BEDROCK_CONNECT_TIMEOUT_SECONDS = 5
+DEFAULT_BEDROCK_READ_TIMEOUT_SECONDS = 30
+BEDROCK_MAX_ATTEMPTS = 3
+
+
+def bedrock_client_config() -> Config:
+    """Timeouts and retries for every Bedrock runtime client the pipeline uses.
+
+    botocore's defaults are a 60 s read timeout and up to 5 attempts with the
+    legacy retry mode, so one stalled call could hold a worker for minutes. A
+    normal call here takes 0.3-3 s. BEDROCK_READ_TIMEOUT_SECONDS overrides the
+    read timeout (e.g. for a slower model)."""
+    raw = os.getenv("BEDROCK_READ_TIMEOUT_SECONDS", "").strip()
+    try:
+        read_timeout = float(raw) if raw else DEFAULT_BEDROCK_READ_TIMEOUT_SECONDS
+    except ValueError:
+        raise ValueError(f"BEDROCK_READ_TIMEOUT_SECONDS must be a number; got {raw!r}") from None
+    if read_timeout <= 0:
+        raise ValueError(f"BEDROCK_READ_TIMEOUT_SECONDS must be positive; got {read_timeout}")
+    return Config(
+        connect_timeout=BEDROCK_CONNECT_TIMEOUT_SECONDS,
+        read_timeout=read_timeout,
+        retries={"total_max_attempts": BEDROCK_MAX_ATTEMPTS, "mode": "standard"},
+    )
+
+
 def chat_model_id() -> str:
     provider = os.getenv("MODEL_PROVIDER", "bedrock")
     return os.getenv("CHAT_MODEL_ID") or _DEFAULT_CHAT_MODEL_IDS[provider]
@@ -29,6 +56,8 @@ def chat_model_id() -> str:
 
 def get_chat_model():
     provider = os.getenv("MODEL_PROVIDER", "bedrock")
+    if provider == "bedrock":
+        return init_chat_model(chat_model_id(), model_provider=provider, temperature=0, config=bedrock_client_config())
     return init_chat_model(chat_model_id(), model_provider=provider, temperature=0)
 
 
@@ -56,7 +85,7 @@ def get_embedding_model():
     model_id = embedding_model_id()
 
     if provider == "bedrock":
-        return BedrockEmbeddings(model_id=model_id)
+        return BedrockEmbeddings(model_id=model_id, config=bedrock_client_config())
     if provider == "openai":
         return OpenAIEmbeddings(model=model_id)
     if provider == "ollama":

@@ -1,14 +1,18 @@
+import hmac
 import json
 import logging
+import os
 import re
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.background import BackgroundTask
+from starlette.background import BackgroundTasks as ResponseTasks
+
+from api.limits import Slot, acquire_query_slot, limit_feedback, limit_queries, validate_settings
 
 from api.schemas import (
     CitationResponse,
@@ -19,7 +23,7 @@ from api.schemas import (
     QueryResponse,
 )
 from config.env import load_env
-from config.settings import rewrite_mode
+from config.settings import bedrock_client_config, rewrite_mode
 from ingestion.embed import get_chroma_collection
 from ingestion.manifest import CORPUS_MANIFEST, entry_for
 from ingestion.orchestrator import run_ingestion
@@ -138,6 +142,9 @@ async def lifespan(_app: FastAPI):
     get_response_cache()
     cache_enabled()
     rewrite_mode()
+    validate_settings()
+    bedrock_client_config()
+    _ingest_token()
     _refresh_fingerprint()
     yield
 
@@ -180,8 +187,16 @@ def _new_run(request: QueryRequest) -> QueryRun:
     return QueryRun(trace_id=new_trace_id(), question=request.question, history=_bounded_history(request))
 
 
-@app.post("/query", response_model=QueryResponse)
+@app.post("/query", response_model=QueryResponse, dependencies=[Depends(limit_queries)])
 def query(request: QueryRequest, background: BackgroundTasks) -> QueryResponse:
+    slot = acquire_query_slot()
+    try:
+        return _answer(request, background)
+    finally:
+        slot.release()
+
+
+def _answer(request: QueryRequest, background: BackgroundTasks) -> QueryResponse:
     run = _new_run(request)
     handle = start_trace(run.trace_id)
     try:
@@ -211,7 +226,14 @@ def query(request: QueryRequest, background: BackgroundTasks) -> QueryResponse:
     )
 
 
-def _stream_events(run: QueryRun, handle):
+def _stream_events(run: QueryRun, handle, slot: Slot):
+    try:
+        yield from _stream_answer(run, handle)
+    finally:
+        slot.release()
+
+
+def _stream_answer(run: QueryRun, handle):
     # Correctness-first: run the full graph (retrieve -> grounding_gate ->
     # generate -> grounding_check) before showing any answer text. The
     # answer is only ever "streamed" after it has already been verified --
@@ -259,20 +281,26 @@ def _stream_events(run: QueryRun, handle):
     yield _sse("done", {})
 
 
-@app.post("/query/stream")
+@app.post("/query/stream", dependencies=[Depends(limit_queries)])
 def query_stream(request: QueryRequest) -> StreamingResponse:
-    run = _new_run(request)
-    handle = start_trace(run.trace_id)
+    slot = acquire_query_slot()
+    try:
+        run = _new_run(request)
+        handle = start_trace(run.trace_id)
+    except BaseException:
+        slot.release()
+        raise
     # record_query (PII masking) runs after the final `done` event is sent,
-    # or after a disconnect; it finishes the trace at most once.
-    return StreamingResponse(
-        _stream_events(run, handle),
-        media_type="text/event-stream",
-        background=BackgroundTask(record_query, run, handle),
-    )
+    # or after a disconnect; it finishes the trace at most once. The slot is
+    # released when the stream ends, and again here in case the client left
+    # before the stream started (Slot.release runs once).
+    after = ResponseTasks()
+    after.add_task(slot.release)
+    after.add_task(record_query, run, handle)
+    return StreamingResponse(_stream_events(run, handle, slot), media_type="text/event-stream", background=after)
 
 
-@app.post("/feedback", status_code=204)
+@app.post("/feedback", status_code=204, dependencies=[Depends(limit_feedback)])
 def feedback(request: FeedbackRequest, background: BackgroundTasks) -> Response:
     # Never log the comment: it is free text from the user.
     logger.info("feedback trace_id=%s value=%s reason=%s", request.trace_id, request.value, request.reason)
@@ -280,8 +308,45 @@ def feedback(request: FeedbackRequest, background: BackgroundTasks) -> Response:
     return Response(status_code=204)
 
 
-@app.post("/ingest", response_model=IngestResponse)
+MIN_INGEST_TOKEN_LENGTH = 32
+_ingest_lock = threading.Lock()
+
+
+def _ingest_token() -> str:
+    """INGEST_TOKEN, or "" when ingest over HTTP is off. Checked at startup."""
+    token = os.getenv("INGEST_TOKEN", "").strip()
+    if token and len(token) < MIN_INGEST_TOKEN_LENGTH:
+        raise ValueError(
+            f"INGEST_TOKEN must be at least {MIN_INGEST_TOKEN_LENGTH} characters "
+            "(e.g. python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+        )
+    return token
+
+
+def _require_ingest_token(authorization: str | None = Header(default=None)) -> None:
+    expected = _ingest_token()
+    if not expected:
+        raise HTTPException(
+            status_code=403,
+            detail="Ingest over HTTP is off. Set INGEST_TOKEN, or run python -m ingestion.orchestrator and restart the API.",
+        )
+    scheme, _, supplied = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not hmac.compare_digest(supplied.strip().encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="Missing or wrong ingest token.", headers={"WWW-Authenticate": "Bearer"})
+
+
+@app.post("/ingest", response_model=IngestResponse, dependencies=[Depends(_require_ingest_token)])
 def ingest() -> IngestResponse:
+    # One ingest at a time: a second would rebuild the same index concurrently.
+    if not _ingest_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="An ingest is already running.")
+    try:
+        return _run_ingest()
+    finally:
+        _ingest_lock.release()
+
+
+def _run_ingest() -> IngestResponse:
     _begin_ingest()
     try:
         # Clear first so nothing answered from the old index is served mid-ingest.
