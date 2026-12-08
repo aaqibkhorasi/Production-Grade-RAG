@@ -136,3 +136,33 @@ def test_blank_guardrail_version_falls_back_to_draft(monkeypatch):
     c = StubClient({"action": "NONE"})
     mask_text("hello", client=c)
     assert c.calls[0]["guardrailVersion"] == "DRAFT"
+
+
+def test_mask_text_reuses_a_successful_result_for_the_same_text():
+    c = StubClient({"action": "GUARDRAIL_INTERVENED", "outputs": [{"text": "I'm {NAME}"}]})
+    assert mask_text("I'm Jane", client=c) == "I'm {NAME}"
+    assert mask_text("I'm Jane", client=c) == "I'm {NAME}"
+    assert len(c.calls) == 1
+
+
+def test_mask_text_does_not_reuse_a_failure():
+    failing = StubClient(exc=RuntimeError("boom"))
+    assert mask_text("I'm Jane", client=failing) == REDACTION_UNAVAILABLE
+    ok = StubClient({"action": "NONE"})
+    assert mask_text("I'm Jane", client=ok) == "I'm Jane"
+    assert len(ok.calls) == 1
+
+
+def test_mask_text_reuse_is_scoped_to_the_guardrail_version(monkeypatch):
+    c = StubClient({"action": "NONE"})
+    mask_text("hello", client=c)
+    monkeypatch.setenv("PII_GUARDRAIL_VERSION", "2")
+    mask_text("hello", client=c)
+    assert len(c.calls) == 2
+
+
+def test_mask_cache_is_bounded():
+    c = StubClient({"action": "NONE"})
+    for i in range(pii.MASK_CACHE_SIZE + 5):
+        mask_text(f"text {i}", client=c)
+    assert len(pii._mask_cache) == pii.MASK_CACHE_SIZE

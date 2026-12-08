@@ -1,7 +1,12 @@
+import hashlib
+import logging
+
 import chromadb
 
-from config.settings import get_embedding_model
+from config.settings import embedding_model_id, get_embedding_model
 from ingestion.chunker import Chunk
+
+logger = logging.getLogger(__name__)
 
 COLLECTION_NAME = "sba_corpus"
 
@@ -28,15 +33,49 @@ def delete_stale_chunks_for_source(
     return len(stale)
 
 
+def _text_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _reusable_embeddings(collection, source_docs: set[str], model_id: str) -> dict[str, list[float]]:
+    """Embeddings already stored for these sources, keyed by text hash.
+
+    Only vectors made by the current embedding model are reusable. Chunks from
+    before this metadata existed carry no model id, so they are re-embedded once.
+    """
+    reusable: dict[str, list[float]] = {}
+    for source_doc in source_docs:
+        existing = collection.get(where={"source_doc": source_doc}, include=["embeddings", "metadatas"])
+        for embedding, metadata in zip(existing["embeddings"], existing["metadatas"]):
+            metadata = metadata or {}
+            if metadata.get("embedding_model") == model_id and metadata.get("text_sha256"):
+                reusable[metadata["text_sha256"]] = list(embedding)
+    return reusable
+
+
 def upsert_chunks(chunks: list[Chunk], collection=None, persist_dir: str = "chroma_db") -> int:
+    """Write chunks, embedding only text this embedding model has not embedded before.
+
+    Re-ingesting an unchanged document makes no embedding call; a chunk whose
+    text moved to a new position (chunk ids are positional) keeps its vector.
+    """
     if not chunks:
         return 0
     collection = collection if collection is not None else get_chroma_collection(persist_dir)
-    embedder = get_embedding_model()
-    embeddings = embedder.embed_documents([c.text for c in chunks])
+    model_id = embedding_model_id()
+    hashes = [_text_hash(c.text) for c in chunks]
+    vectors = _reusable_embeddings(collection, {c.source_doc for c in chunks}, model_id)
+
+    missing = list(dict.fromkeys(h for h in hashes if h not in vectors))
+    if missing:
+        text_by_hash = {h: c.text for h, c in zip(hashes, chunks)}
+        new_vectors = get_embedding_model().embed_documents([text_by_hash[h] for h in missing])
+        vectors.update(zip(missing, new_vectors))
+    logger.info("upsert: chunks=%d embedded=%d reused=%d", len(chunks), len(missing), len(chunks) - len(missing))
+
     collection.upsert(
         ids=[c.chunk_id for c in chunks],
-        embeddings=embeddings,
+        embeddings=[vectors[h] for h in hashes],
         documents=[c.text for c in chunks],
         metadatas=[
             {
@@ -45,8 +84,10 @@ def upsert_chunks(chunks: list[Chunk], collection=None, persist_dir: str = "chro
                 "program": c.program,
                 "chunk_index": c.chunk_index,
                 "heading_path": c.heading_path,
+                "embedding_model": model_id,
+                "text_sha256": h,
             }
-            for c in chunks
+            for c, h in zip(chunks, hashes)
         ],
     )
     return len(chunks)

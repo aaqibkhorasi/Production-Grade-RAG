@@ -24,9 +24,9 @@ The corpus is three real source documents, stored in `data/raw/` exactly as down
 
 ## What it looks like
 
-<img src="docs/diagrams/ui-screenshot.png" alt="The chat UI answering a question about the minimum equity injection: a direct answer, a Verified badge with its reasons, and five numbered source cards from SBA SOP 50 10 8.1 with links to the official document" width="760">
+<img src="docs/diagrams/ui-screenshot.png" alt="The chat UI answering a question about the minimum equity injection for a business acquisition: a direct answer, a Verified badge, three numbered source cards from SBA SOP 50 10 8.1 with links to the official document, and copy, helpful and not-helpful buttons" width="760">
 
-A real answer from the running app. The badge says the answer was checked against its sources, and "why?" says against how many and from which document. Each numbered card shows the document, the section it came from, its effective date and an excerpt, and links to the official text. The section path (`SBA 7(a) and 504 Business Loan Requirements > …`) comes from the document's own headings, so a claim can be traced inside a 900,000-character SOP.
+A real answer from the running app. The badge says the answer was checked against its sources, and "why?" says against how many and from which document. Each numbered card shows the document, the section it came from, its effective date and an excerpt, and links to the official text. The buttons under the answer copy it or rate it; a rating is recorded on the answer's trace. The section path (`SBA 7(a) and 504 Business Loan Requirements > …`) comes from the document's own headings, so a claim can be traced inside a 900,000-character SOP.
 
 <table>
 <tr>
@@ -38,6 +38,10 @@ A real answer from the running app. The badge says the answer was checked agains
 <td>A question the documents don't cover gets a distinct "Not covered" card and suggested questions — never a guessed answer.</td>
 </tr>
 </table>
+
+<img src="docs/diagrams/ui-followup.png" alt="A follow-up question, 'And if the maturity is 12 months or less?', answered in context with 0.25% of the guaranteed portion, a Verified badge and source cards including the FY 2026 fee notice" width="760">
+
+A follow-up in the same chat. "And if the maturity is 12 months or less?" means nothing on its own; the search folds in the earlier question (and rewrites it into a standalone question if that search comes back weak), and the grounding judge sees it too, so the answer (0.25% of the guaranteed portion, from the FY 2026 fee notice) is checked against what was actually asked.
 
 ## Why this project exists
 
@@ -166,7 +170,7 @@ python -m ingestion.download_corpus     # no-op: the documents are already in da
 python -m ingestion.orchestrator        # chunks, embeds and writes chroma_db/
 ```
 
-This costs a few cents in embedding calls and takes roughly a minute. Expect output close to:
+The first build costs a few cents in embedding calls and takes about two minutes. A re-run embeds only chunks whose text is new or changed: each stored chunk records a hash of its text and the embedding model that made its vector, so re-ingesting unchanged documents makes no embedding calls (measured: 121 s for the first build, 6 s for a re-run with nothing changed). Changing `EMBEDDING_MODEL_ID` re-embeds everything. Expect output close to:
 
 ```
 ingested source_doc=sop_50_10_8_1.docx        text_chars=900119  chunks=571
@@ -245,7 +249,7 @@ Interactive docs are at <http://localhost:8000/docs>.
 
 Repeat first questions are answered from an in-memory cache, so a popular question costs one pipeline run, not many. Only the first question of a conversation is cached (follow-ups depend on history), and only stable outcomes: a grounded answer, or a decline by the retrieval gate. A decline by the grounding check is not kept, because it can come from a transient error, and neither is a run whose query rewrite failed, because the retry that might have answered never ran. The cache stores the answer, citations, scores and retrieved chunks, never anything about the user.
 
-The key is the normalised question (case, whitespace, Unicode form, trailing `?`) plus everything that shapes an answer: chat, embedding and rerank model ids, the prompts file, the retrieval and grounding-gate tuning constants, and a fingerprint of the index (an empty index has none, so nothing is cached until the first ingest). Change any of them and the old entries are not found. The index fingerprint hashes the chunk count and chunk ids, not their text, so edited content that keeps the same ids does not change it. That is why `POST /ingest` clears the cache and recomputes the fingerprint. If you re-ingest with `python -m ingestion.orchestrator` while the API is running, restart the API (or call `POST /ingest`) to drop old answers and to rebuild the in-process keyword (BM25) index, which the CLI cannot reach. A cache hit still gets a short trace (no node spans, no token usage) with `cache_hit: true`, and streams a single `cache` progress step.
+The key is the normalised question (case, whitespace, Unicode form, trailing `?`) plus everything that shapes an answer: chat, embedding and rerank model ids, the prompts file, the retrieval and grounding-gate tuning constants, and a fingerprint of the index (an empty index has none, so nothing is cached until the first ingest). Change any of them and the old entries are not found. The index fingerprint hashes the chunk count and chunk ids, not their text, so edited content that keeps the same ids does not change it. That is why `POST /ingest` clears the cache and recomputes the fingerprint. If you re-ingest with `python -m ingestion.orchestrator` while the API is running, restart the API (or call `POST /ingest`) to drop old answers and to rebuild the in-process keyword (BM25) index, which the CLI cannot reach. A cache hit still gets a short trace (no node spans, no token usage) with `cache_hit: true`, and streams a single `cache` progress step. The question and answer are masked again for that trace, but successful masking results are kept in memory (up to 1,000, keyed by a hash of the text and the guardrail version), so serving a cached answer makes no Guardrail call.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -307,13 +311,24 @@ They are non-blocking on purpose. During development the judge was measurably th
 
 A `NonAdvice` metric was tried and removed: in a regulatory-explainer domain it scored 0.0 on accurate restatements of SBA policy, which is exactly what the system is supposed to produce.
 
-**What the tracked metrics currently say.** Two retrieval changes were measured against the 18 answerable cases — provision-aware chunking, then an adaptive relevance floor:
+**What the tracked metrics currently say.** The latest full run (25 cases, `REWRITE_MODE=on_weak`):
+
+| | Result |
+| --- | --- |
+| Hard gates (grounded + cites the expected document) | 25 of 25 |
+| Faithfulness below threshold / mean | 10 of 21 / 0.688 |
+| Contextual Precision below threshold / mean | 1 of 19 / 0.950 |
+| Contextual Relevancy below threshold / mean | 6 of 21 / 0.720 |
+
+(Counts below 21 mean the judge errored on that metric for a case and it was skipped.) Faithfulness is the weakest signal and also the least reliable judge; see below.
+
+**How retrieval got there.** The chart is the earlier experiment, measured on the 18 answerable cases the golden set had then: provision-aware chunking, then an adaptive relevance floor.
 
 ![Evaluation results](docs/diagrams/eval-results.png)
 
 Contextual Relevancy improved sharply, Contextual Precision is effectively solved, and Faithfulness improved in the mean. [docs/evaluation.md](docs/evaluation.md) explains what each metric measures, how it is computed, which changes worked, and which did not.
 
-**The judge is pinned to `temperature=0`.** DeepEval sends `inferenceConfig={**generation_kwargs}` and defaults that to `{}`, so left alone the grader samples at the model's default temperature and its own noise gets attributed to the code under test. Pinned, two consecutive runs score **17 of 18 cases identically** — which is what makes the movements above readable as results rather than as sampling.
+**The judge is pinned to `temperature=0`.** DeepEval sends `inferenceConfig={**generation_kwargs}` and defaults that to `{}`, so left alone the grader samples at the model's default temperature and its own noise gets attributed to the code under test. Pinned, two consecutive runs scored **17 of 18 cases identically** (measured when the set had 18 answerable cases) — which is what makes the movements above readable as results rather than as sampling.
 
 ### Turning feedback into test cases
 
@@ -343,7 +358,7 @@ Note that CI rebuilds the index from scratch on every run and makes real Bedrock
 
 The app is built to run locally or behind a trusted network. These gaps need closing before it faces the public internet:
 
-1. **`/ingest` is unauthenticated.** Anyone can trigger a full re-embed (cost), degrade answers while it runs, or interrupt it. Remove the route from the public app and run ingestion as an offline job, or require an admin bearer token and return 409 while an ingest is running.
+1. **`/ingest` is unauthenticated.** Anyone can trigger a re-ingest, which degrades answers while it runs and can be interrupted. Unchanged chunks reuse their stored embeddings, so the cost is low, but the disruption is not. Remove the route from the public app and run ingestion as an offline job, or require an admin bearer token and return 409 while an ingest is running.
 2. **No rate limiting or spend controls.** `/query`, `/query/stream` and `/feedback` are unlimited, and one question can make several Bedrock calls. Add per-IP limits at the edge (or in-app), a global concurrency cap, and AWS Budgets and CloudWatch alarms on Bedrock spend.
 3. **Over-broad IAM.** Use a least-privilege runtime role, a separate CI principal and a one-time admin session for guardrail setup, never an administrator key. The policy is in [docs/deployment.md](docs/deployment.md); the `bedrock:Rerank` resource scoping should be confirmed there.
 4. **State is per process.** The response cache, the index fingerprint, the ingest counters and the BM25 index live in one process, and Chroma on a shared mount is not built for several writers. Run a single worker. To scale out, version the index in the collection metadata and move the cache to a shared store.
