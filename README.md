@@ -65,7 +65,7 @@ Most RAG demos stop at "embed some text, stuff it in a prompt." The interesting 
 
 **Traced, with PII masked first.** Every query is traced to Langfuse step by step, including timings, token counts and user feedback. Bedrock Guardrails masks personal data in those traces before they leave the app.
 
-**CI-gated evaluation.** A 25-case golden set (21 answerable, 4 that should be declined) runs on every push. See [Evaluation](#evaluation) for what blocks a merge and what only gets tracked.
+**CI-gated evaluation.** A 25-case golden set (21 answerable, 4 that should be declined) and 11 grounding-judge cases run on every push. See [Evaluation](#evaluation) for what blocks a merge and what only gets tracked.
 
 ## Architecture
 
@@ -96,7 +96,10 @@ question ─▶ [rewrite_query] ─▶ retrieve ─▶ grounding_gate ─▶ gen
 | UI | `web/` | React app (Vite) — a pure HTTP client, no pipeline logic; FastAPI serves its build at `/` |
 | Config | `config/` | Prompts in version-controlled YAML, provider settings |
 | Tests | `tests/` | Unit and contract tests, fully mocked (no network) |
-| Eval | `eval/` | DeepEval golden set suite |
+| Eval | `eval/` | DeepEval golden set suite and grounding-judge cases |
+| Scripts | `scripts/` | Guardrail setup, feedback export, source check |
+| Infra | `infra/` | Guardrail definition, IAM policies for the app and CI |
+| CI | `.github/workflows/` | CI on every push and PR; weekly source watch |
 
 ### Chunking
 
@@ -291,7 +294,7 @@ npm --prefix web run test -- --run   # web UI unit tests (Vitest), once rather t
 ```
 
 ```bash
-pytest eval/        # golden set evaluation — needs AWS credentials, ~7 minutes, real Bedrock spend
+pytest eval/        # golden set + judge cases — needs AWS credentials, ~7 minutes, real Bedrock spend
 ```
 
 `pyproject.toml` scopes the default `testpaths` to `tests/`, so a bare `pytest` never triggers billed calls by accident.
@@ -300,10 +303,11 @@ pytest eval/        # golden set evaluation — needs AWS credentials, ~7 minute
 
 `eval/golden_qa.json` holds 25 hand-written cases with reference answers and the source document each should cite. [docs/evaluation.md](docs/evaluation.md) explains what each metric measures and how it is calculated; the short version is that the suite splits into two tiers:
 
-**Hard gates — these fail the build.** Both assert on deterministic pipeline state, not model judgment:
+**Hard gates — these fail the build.** The golden-set gates assert on the pipeline's own output: the `grounded` flag and the cited documents. The judge cases assert on the judge's verdict at temperature 0, which gave the same result on repeated runs.
 - an answerable question must produce `grounded=True`
 - it must cite the expected source document
 - a `should_decline` question must produce `grounded=False`
+- the grounding judge must reject 6 fully sourced answers to the wrong question and accept 5 correct ones (`eval/test_judge_cases.py`, see [docs/evaluation.md](docs/evaluation.md#judge-cases-wrong-question-answers))
 
 **Tracked signals — these warn but do not block.** Three DeepEval metrics judged by Claude on Bedrock: Faithfulness, Contextual Precision, and Contextual Relevancy.
 
