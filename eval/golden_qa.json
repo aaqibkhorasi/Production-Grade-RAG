@@ -63,6 +63,55 @@
     "expected_source_doc": "sop_50_10_8_1.docx"
   },
   {
+    "id": "sop-10",
+    "category": "answerable",
+    "question": "What is the maximum SBA guaranty percentage and amount on a standard 7(a) loan?",
+    "reference_answer": "85 percent for loans of $150,000 or less and 75 percent for loans over $150,000, with a maximum guaranty amount of $3,750,000 to any one business and its affiliates.",
+    "expected_source_doc": "sop_50_10_8_1.docx"
+  },
+  {
+    "id": "sop-11",
+    "category": "answerable",
+    "question": "What guaranty percentage does SBA provide on SBA Express loans?",
+    "reference_answer": "50 percent.",
+    "expected_source_doc": "sop_50_10_8_1.docx"
+  },
+  {
+    "id": "sop-12",
+    "category": "answerable",
+    "question": "Is collateral required for a 7(a) Small Loan of $50,000 or less?",
+    "reference_answer": "No, collateral is not required for 7(a) Small Loans of $50,000 or less, though Lenders may take additional collateral consistent with their own policies and procedures.",
+    "expected_source_doc": "sop_50_10_8_1.docx"
+  },
+  {
+    "id": "sop-13",
+    "category": "answerable",
+    "question": "What is the maximum maturity for a 7(a) working capital loan versus a real estate loan?",
+    "reference_answer": "Working capital or inventory loans must not exceed 10 years; real estate loans must not exceed 25 years, plus an additional period reasonably necessary for any construction or renovation.",
+    "expected_source_doc": "sop_50_10_8_1.docx"
+  },
+  {
+    "id": "sop-14",
+    "category": "answerable",
+    "question": "How long must files from liquidated SBA loans be kept?",
+    "reference_answer": "6 years after the loan was charged off, including the original application file, closing, and servicing files.",
+    "expected_source_doc": "sop_50_10_8_1.docx"
+  },
+  {
+    "id": "sop-15",
+    "category": "answerable",
+    "question": "What is the maximum guaranty percentage on an Export Express loan?",
+    "reference_answer": "90 percent for loans of $350,000 or less, and 75 percent for loans over $350,000 up to $500,000.",
+    "expected_source_doc": "sop_50_10_8_1.docx"
+  },
+  {
+    "id": "sop-16",
+    "category": "answerable",
+    "question": "What alternative size standard can a 7(a) applicant use instead of its industry size standard?",
+    "reference_answer": "The Alternative Size Standard: including affiliates, maximum tangible net worth not exceeding $20 million, and average net income after Federal income taxes (excluding carry-over losses) for the 2 full fiscal years prior to application not exceeding $6.5 million.",
+    "expected_source_doc": "sop_50_10_8_1.docx"
+  },
+  {
     "id": "cfr-01",
     "category": "answerable",
     "question": "How does SBA determine affiliation based on identity of interest?",
@@ -88,6 +137,20 @@
     "category": "answerable",
     "question": "Does SBA consider stock options or agreements to merge when determining affiliation?",
     "reference_answer": "Yes, SBA considers stock options, convertible securities, and agreements to merge (including agreements in principle) to have a present effect on the power to control a concern, treating them as though the rights granted have already been exercised.",
+    "expected_source_doc": "cfr_121_affiliation.html"
+  },
+  {
+    "id": "cfr-05",
+    "category": "answerable",
+    "question": "How does SBA calculate annual receipts for a business loan applicant that has been in business for three or more fiscal years?",
+    "reference_answer": "The concern may elect to use either its total receipts over the most recently completed 5 fiscal years divided by 5, or its total receipts over the most recently completed 3 fiscal years divided by 3.",
+    "expected_source_doc": "cfr_121_affiliation.html"
+  },
+  {
+    "id": "cfr-06",
+    "category": "answerable",
+    "question": "What level of stock ownership gives a person control of a concern for SBA affiliation purposes?",
+    "reference_answer": "Owning, or having the power to control, 50 percent or more of the concern's voting stock, or a block of voting stock that is large compared to other outstanding blocks.",
     "expected_source_doc": "cfr_121_affiliation.html"
   },
   {
@@ -123,6 +186,34 @@
     "category": "answerable",
     "question": "What is the upfront fee for a short-term 7(a) loan with a maturity of 12 months or less?",
     "reference_answer": "0.25 percent of the guaranteed portion of the loan.",
+    "expected_source_doc": "notice_7a_fees_fy2026.pdf"
+  },
+  {
+    "id": "notice-06",
+    "category": "answerable",
+    "question": "How is the annual service fee set when a borrower gets multiple 7(a) loans within 90 days?",
+    "reference_answer": "Each loan's Annual Service Fee is set on a standalone basis without respect to the other loans; the loans are not aggregated.",
+    "expected_source_doc": "notice_7a_fees_fy2026.pdf"
+  },
+  {
+    "id": "notice-07",
+    "category": "answerable",
+    "question": "How is the additional upfront fee calculated when a 7(a) loan is increased?",
+    "reference_answer": "It equals what the fee would have been if the increase were part of the original loan amount, less the original fee if already remitted, based on the rules in effect when the loan was originally approved.",
+    "expected_source_doc": "notice_7a_fees_fy2026.pdf"
+  },
+  {
+    "id": "notice-08",
+    "category": "answerable",
+    "question": "Can SBA approve an increase to a 7(a) loan approved under the Economic Aid Act in FY 2026?",
+    "reference_answer": "No. SBA cannot approve increases to 7(a) loans approved from December 27, 2020 through September 30, 2021; a request for additional funding must be submitted as a new loan application.",
+    "expected_source_doc": "notice_7a_fees_fy2026.pdf"
+  },
+  {
+    "id": "notice-09",
+    "category": "answerable",
+    "question": "What is the upfront fee for an SBA Express loan to a veteran-owned small business?",
+    "reference_answer": "$0, for SBA Express loans to businesses owned and controlled by a veteran or spouse of a veteran; Lenders must document eligibility for the fee relief in the loan file.",
     "expected_source_doc": "notice_7a_fees_fy2026.pdf"
   },
   {
@@ -177,6 +268,40 @@
     "expected_source_doc": "notice_7a_fees_fy2026.pdf"
   },
   {
+    "id": "mt-04",
+    "category": "answerable",
+    "history": [
+      {
+        "role": "human",
+        "content": "What guaranty percentage does SBA provide on SBA Express loans?"
+      },
+      {
+        "role": "ai",
+        "content": "SBA Express loans carry a 50 percent guaranty."
+      }
+    ],
+    "question": "And what is the most that can be borrowed under that program?",
+    "reference_answer": "The maximum aggregate SBA Express loan amount is $500,000 (gross), including all outstanding SBA Express, Community Advantage Pilot, Community Express, and Patriot Express loans of the Applicant and its Affiliates.",
+    "expected_source_doc": "sop_50_10_8_1.docx"
+  },
+  {
+    "id": "mt-05",
+    "category": "answerable",
+    "history": [
+      {
+        "role": "human",
+        "content": "How is the additional upfront fee calculated when a 7(a) loan is increased?"
+      },
+      {
+        "role": "ai",
+        "content": "It equals what the fee would have been if the increase had been part of the original loan, less the original fee already remitted."
+      }
+    ],
+    "question": "How soon does that fee have to be paid?",
+    "reference_answer": "Electronically within 30 days from the date the increase was approved, or the total loan guaranty will be canceled.",
+    "expected_source_doc": "notice_7a_fees_fy2026.pdf"
+  },
+  {
     "id": "decline-01",
     "category": "should_decline",
     "question": "What is the interest rate cap on SBA 504 loans?",
@@ -201,6 +326,27 @@
     "id": "decline-04",
     "category": "should_decline",
     "question": "How do I file my personal income taxes?",
+    "reference_answer": null,
+    "expected_source_doc": null
+  },
+  {
+    "id": "decline-05",
+    "category": "should_decline",
+    "question": "What are the FHA mortgage insurance premium rates for a home purchase loan?",
+    "reference_answer": null,
+    "expected_source_doc": null
+  },
+  {
+    "id": "decline-06",
+    "category": "should_decline",
+    "question": "How many paid vacation days must an employer give employees under federal law?",
+    "reference_answer": null,
+    "expected_source_doc": null
+  },
+  {
+    "id": "decline-07",
+    "category": "should_decline",
+    "question": "What is this month's interest rate on SBA 504 debentures?",
     "reference_answer": null,
     "expected_source_doc": null
   }
