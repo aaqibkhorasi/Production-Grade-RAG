@@ -24,9 +24,9 @@ The corpus is three real source documents, stored in `data/raw/` exactly as down
 
 ## What it looks like
 
-<img src="docs/diagrams/ui-screenshot.png" alt="The chat UI answering a question about the minimum equity injection: a direct answer, a Verified badge with its reasons, and five numbered source cards from SBA SOP 50 10 8.1 with links to the official document" width="760">
+<img src="docs/diagrams/ui-screenshot.png" alt="The chat UI answering a question about the minimum equity injection for a business acquisition: a direct answer, a Verified badge, three numbered source cards from SBA SOP 50 10 8.1 with links to the official document, and copy, helpful and not-helpful buttons" width="760">
 
-A real answer from the running app. The badge says the answer was checked against its sources, and "why?" says against how many and from which document. Each numbered card shows the document, the section it came from, its effective date and an excerpt, and links to the official text. The section path (`SBA 7(a) and 504 Business Loan Requirements > …`) comes from the document's own headings, so a claim can be traced inside a 900,000-character SOP.
+A real answer from the running app. The badge says the answer was checked against its sources, and "why?" says against how many and from which document. Each numbered card shows the document, the section it came from, its effective date and an excerpt, and links to the official text. The buttons under the answer copy it or rate it; a rating is recorded on the answer's trace. The section path (`SBA 7(a) and 504 Business Loan Requirements > …`) comes from the document's own headings, so a claim can be traced inside a 900,000-character SOP.
 
 <table>
 <tr>
@@ -38,6 +38,10 @@ A real answer from the running app. The badge says the answer was checked agains
 <td>A question the documents don't cover gets a distinct "Not covered" card and suggested questions — never a guessed answer.</td>
 </tr>
 </table>
+
+<img src="docs/diagrams/ui-followup.png" alt="A follow-up question, 'And if the maturity is 12 months or less?', answered in context with 0.25% of the guaranteed portion, a Verified badge and source cards including the FY 2026 fee notice" width="760">
+
+A follow-up in the same chat. "And if the maturity is 12 months or less?" means nothing on its own; the search folds in the earlier question (and rewrites it into a standalone question if that search comes back weak), and the grounding judge sees it too, so the answer (0.25% of the guaranteed portion, from the FY 2026 fee notice) is checked against what was actually asked.
 
 ## Why this project exists
 
@@ -307,13 +311,24 @@ They are non-blocking on purpose. During development the judge was measurably th
 
 A `NonAdvice` metric was tried and removed: in a regulatory-explainer domain it scored 0.0 on accurate restatements of SBA policy, which is exactly what the system is supposed to produce.
 
-**What the tracked metrics currently say.** Two retrieval changes were measured against the 18 answerable cases — provision-aware chunking, then an adaptive relevance floor:
+**What the tracked metrics currently say.** The latest full run (25 cases, `REWRITE_MODE=on_weak`):
+
+| | Result |
+| --- | --- |
+| Hard gates (grounded + cites the expected document) | 25 of 25 |
+| Faithfulness below threshold / mean | 10 of 21 / 0.688 |
+| Contextual Precision below threshold / mean | 1 of 19 / 0.950 |
+| Contextual Relevancy below threshold / mean | 6 of 21 / 0.720 |
+
+(Counts below 21 mean the judge errored on that metric for a case and it was skipped.) Faithfulness is the weakest signal and also the least reliable judge; see below.
+
+**How retrieval got there.** The chart is the earlier experiment, measured on the 18 answerable cases the golden set had then: provision-aware chunking, then an adaptive relevance floor.
 
 ![Evaluation results](docs/diagrams/eval-results.png)
 
 Contextual Relevancy improved sharply, Contextual Precision is effectively solved, and Faithfulness improved in the mean. [docs/evaluation.md](docs/evaluation.md) explains what each metric measures, how it is computed, which changes worked, and which did not.
 
-**The judge is pinned to `temperature=0`.** DeepEval sends `inferenceConfig={**generation_kwargs}` and defaults that to `{}`, so left alone the grader samples at the model's default temperature and its own noise gets attributed to the code under test. Pinned, two consecutive runs score **17 of 18 cases identically** — which is what makes the movements above readable as results rather than as sampling.
+**The judge is pinned to `temperature=0`.** DeepEval sends `inferenceConfig={**generation_kwargs}` and defaults that to `{}`, so left alone the grader samples at the model's default temperature and its own noise gets attributed to the code under test. Pinned, two consecutive runs scored **17 of 18 cases identically** (measured when the set had 18 answerable cases) — which is what makes the movements above readable as results rather than as sampling.
 
 ### Turning feedback into test cases
 
