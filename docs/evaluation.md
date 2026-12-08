@@ -149,7 +149,7 @@ That last point is the honest constraint on everything above: **22 cases judged 
 
 ## Docling for the fee notice — measured, not adopted
 
-The fee notice is a PDF with no markup, so its headings are inferred heuristically. Docling (2.156.0) was tried as a structural converter: its Markdown output was committed alongside the PDF, and the loader read it in place of the heuristic path. Same code, same 25 cases, one full eval each.
+The fee notice is a PDF with no markup, so its headings are inferred heuristically. Docling (2.156.0) was tried as a structural converter: its Markdown output was placed alongside the PDF, and the loader read it in place of the heuristic path. Same code, same 25 cases, one full eval each.
 
 | | Heuristic loader | Docling Markdown |
 | --- | --- | --- |
@@ -165,16 +165,9 @@ The Faithfulness mean gain is explained by the dropped cases: without notice-04 
 
 **Observed in the Docling output.** The "maturity of 12 months or less (Short-term loans): 0.25%" line sits under the heading "For loans with a maturity that exceeds 12 months, the Upfront Fees are:" — the same mis-filing the heading-splitting fix removed. The manufacturer sentence ("For loans to manufacturers (NAICS sectors 31-33) of $950,000 or less, the upfront fee is 0% (does not apply to MARC loans).") sits as one line at the end of the general "SBA Guaranty Fee (Upfront Fee):" section, with no heading of its own. Docling produced 13 coarse sections. These are the likely cause of the extra declines and the worse notice-05, but that link was not isolated.
 
-**Decision.** The rule was to keep Docling only if no hard gate regressed and fee-notice relevancy or section paths improved. Three hard gates regressed and notice-05 got worse, so Docling is not adopted. The `.docling.md` file is not committed. The loader path and `scripts/convert_pdf_with_docling.py` stay; without the file they do nothing.
+**Decision.** The rule was to keep Docling only if no hard gate regressed and fee-notice relevancy or section paths improved. Two more hard gates failed (notice-04 and mt-02) and notice-05 got worse, so Docling is not adopted.
 
-**Re-measuring a later version.**
-
-1. `pip install docling` in a separate virtualenv (it is not a project dependency).
-2. `python scripts/convert_pdf_with_docling.py` writes `data/raw/<notice>.docling.md` with a header recording the PDF's SHA-256.
-3. `python -m ingestion.orchestrator` re-ingests.
-4. `pytest eval`.
-
-The loader uses the Markdown only when its recorded SHA-256 matches the PDF, so a stale file falls back to the heuristic path. Delete the file to return to the baseline.
+**Removed afterwards.** The loader path and the conversion script were removed once the decision was final, so the heuristic loader is the only PDF path. To re-measure a later Docling version, restore them from PR #6 (`git show 7bfba55`). That PR's loader used the Markdown only when the SHA-256 recorded in its header matched the PDF.
 
 ## Follow-up questions
 
