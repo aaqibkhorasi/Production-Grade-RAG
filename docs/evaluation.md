@@ -2,7 +2,7 @@
 
 Four numbers describe an answer's quality here. One of them fails the build; three are recorded and watched. This explains what each measures, how it is computed, and why they are treated differently.
 
-The golden set is `eval/golden_qa.json`: 25 hand-written cases, 21 answerable and 4 that must be declined. Each answerable case carries the question, a reference answer, and the source document the answer should cite.
+The golden set is `eval/golden_qa.json`: 43 hand-written cases, 36 answerable and 7 that must be declined. Each answerable case carries the question, a reference answer, and the source document the answer should cite.
 
 The set can grow from real use. Thumbs-down feedback is scored in Langfuse; the owner reviews those traces, adds the useful ones to a `feedback-candidates` dataset with a hand-written expected answer, and `scripts/export_feedback_cases.py` turns them into candidates in the same format. Nothing is added to the golden set automatically: a person reads each candidate and merges it by hand, so the reference answers stay human-written.
 
@@ -100,7 +100,7 @@ A `NonAdvice` metric was tried and removed. It scored 0.0 on accurate restatemen
 ## Running it
 
 ```bash
-pytest eval/                          # golden set + judge cases: needs AWS credentials, ~7 minutes, real Bedrock spend
+pytest eval/                          # golden set + judge cases: needs AWS credentials, ~14 minutes, real Bedrock spend
 pytest eval/test_judge_cases.py       # judge cases only, ~15 seconds
 ```
 
@@ -146,7 +146,31 @@ Asked *"what is the upfront fee for a short-term 7(a) loan with a maturity of 12
 
 No filtering rule fixes this. Filtering removes chunks; it cannot reorder them, and here the problematic chunk is the top-ranked one. Query rewriting was tried since and did not fix it (see below). The remaining levers are a stronger reranker, or more golden cases so that a change of this size is measurable at all.
 
-That last point is the honest constraint on everything above: **25 cases judged by a sampled LLM cannot resolve differences of two or three cases.** Further tuning against this set would be fitting to noise.
+That last point is the honest constraint on everything above: **25 cases judged by a sampled LLM cannot resolve differences of two or three cases.** Further tuning against this set would be fitting to noise. (The set has since grown to 43; see below. The measurements in this section were made on 25.)
+
+## The golden set grew from 25 to 43 cases
+
+Eighteen cases were added in December 2026, each written from a passage read in the indexed corpus:
+
+| Area | Cases | Topics |
+| --- | --- | --- |
+| SOP | 7 | guaranty percentages (standard, SBA Express, Export Express), 7(a) Small collateral, maximum maturities, record retention, the alternative size standard |
+| CFR Part 121 | 2 | annual receipts averaging, control through voting stock |
+| Fee notice | 4 | annual service fee for multiple loans, upfront fee on increases, the Economic Aid Act prohibition, the veteran SBA Express fee |
+| Follow-ups | 2 | SBA Express loan maximum, payment deadline for the increase fee |
+| Declines | 3 | FHA premiums, paid vacation law, this month's 504 debenture rate |
+
+One case changed source during writing. The alternative size standard was first filed as a CFR case, but the SOP repeats the rule word for word (citing 13 CFR § 121.301), and retrieval cited the SOP. That answer is correct, so the case expects the SOP.
+
+**Full run (43 cases, `REWRITE_MODE=on_weak`):** every hard gate passed, plus the 11 judge cases.
+
+| | Original 21 answerable | New 15 answerable | All 36 |
+| --- | --- | --- | --- |
+| Faithfulness below / mean | 10 of 21 / 0.688 | 6 of 15 / 0.785 | 16 of 36 / 0.728 |
+| Contextual Precision below / mean | 2 of 21 / 0.931 | 1 of 14 / 0.964 | 3 of 35 / 0.944 |
+| Contextual Relevancy below / mean | 5 of 21 / 0.723 | 8 of 15 / 0.657 | 14 of 36 / 0.695 |
+
+The original cases score as they did before, so the larger set did not move the earlier results. The new cases repeat the known pattern: Precision is high (the right chunk is ranked first) while Relevancy is low, because chunks kept alongside it only partly address the question. One judge call failed and was skipped. A full run now takes about 14 minutes.
 
 ## Docling for the fee notice — measured, not adopted
 
