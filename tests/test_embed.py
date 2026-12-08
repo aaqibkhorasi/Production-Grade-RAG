@@ -74,7 +74,7 @@ def test_upsert_writes_heading_path_and_embedding_metadata():
     fake_embedder.embed_documents.return_value = [[0.1, 0.2]]
 
     with patch("ingestion.embed.get_embedding_model", return_value=fake_embedder), \
-         patch("ingestion.embed.embedding_model_id", return_value="titan-v2"):
+         patch("ingestion.embed.embedding_signature", return_value="titan-v2"):
         upsert_chunks([_make_chunk("h1", 0)], collection=collection)
 
     metadata = collection.get(ids=["h1"], include=["metadatas"])["metadatas"][0]
@@ -102,13 +102,13 @@ def test_reingest_embeds_only_new_or_changed_text():
     vectors = {"alpha": [0.1, 0.2], "beta": [0.3, 0.4], "gamma": [0.5, 0.6]}
     first = _embedder(vectors)
     with patch("ingestion.embed.get_embedding_model", return_value=first), \
-         patch("ingestion.embed.embedding_model_id", return_value="titan-v2"):
+         patch("ingestion.embed.embedding_signature", return_value="titan-v2"):
         upsert_chunks([_chunk("c0", "alpha", 0), _chunk("c1", "beta", 1)], collection=collection)
 
     second = _embedder(vectors)
     # "beta" moved to a new position (id c2) and "gamma" is new: only gamma is embedded.
     with patch("ingestion.embed.get_embedding_model", return_value=second), \
-         patch("ingestion.embed.embedding_model_id", return_value="titan-v2"):
+         patch("ingestion.embed.embedding_signature", return_value="titan-v2"):
         upsert_chunks([_chunk("c0", "alpha", 0), _chunk("c1", "gamma", 1), _chunk("c2", "beta", 2)],
                       collection=collection)
 
@@ -121,12 +121,12 @@ def test_reingest_reembeds_everything_when_the_embedding_model_changes():
     collection = chromadb.EphemeralClient().get_or_create_collection("test-model-change")
     vectors = {"alpha": [0.1, 0.2]}
     with patch("ingestion.embed.get_embedding_model", return_value=_embedder(vectors)), \
-         patch("ingestion.embed.embedding_model_id", return_value="titan-v2"):
+         patch("ingestion.embed.embedding_signature", return_value="titan-v2"):
         upsert_chunks([_chunk("c0", "alpha")], collection=collection)
 
     second = _embedder(vectors)
     with patch("ingestion.embed.get_embedding_model", return_value=second), \
-         patch("ingestion.embed.embedding_model_id", return_value="other-model"):
+         patch("ingestion.embed.embedding_signature", return_value="other-model"):
         upsert_chunks([_chunk("c0", "alpha")], collection=collection)
 
     second.embed_documents.assert_called_once_with(["alpha"])
@@ -136,12 +136,30 @@ def test_reingest_with_nothing_changed_makes_no_embedding_call():
     collection = chromadb.EphemeralClient().get_or_create_collection("test-no-change")
     vectors = {"alpha": [0.1, 0.2]}
     with patch("ingestion.embed.get_embedding_model", return_value=_embedder(vectors)), \
-         patch("ingestion.embed.embedding_model_id", return_value="titan-v2"):
+         patch("ingestion.embed.embedding_signature", return_value="titan-v2"):
         upsert_chunks([_chunk("c0", "alpha")], collection=collection)
 
     second = _embedder(vectors)
     with patch("ingestion.embed.get_embedding_model", return_value=second), \
-         patch("ingestion.embed.embedding_model_id", return_value="titan-v2"):
+         patch("ingestion.embed.embedding_signature", return_value="titan-v2"):
         assert upsert_chunks([_chunk("c0", "alpha")], collection=collection) == 1
 
     second.embed_documents.assert_not_called()
+
+
+def test_reingest_reembeds_when_the_provider_changes_but_the_model_id_does_not(monkeypatch):
+    # The same model name from a different provider is not the same vector space.
+    collection = chromadb.EphemeralClient().get_or_create_collection("test-provider-change")
+    vectors = {"alpha": [0.1, 0.2]}
+    monkeypatch.setenv("EMBEDDING_MODEL_ID", "shared-name")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "openai")
+    with patch("ingestion.embed.get_embedding_model", return_value=_embedder(vectors)):
+        upsert_chunks([_chunk("c0", "alpha")], collection=collection)
+    assert collection.get(ids=["c0"])["metadatas"][0]["embedding_model"] == "openai:shared-name"
+
+    second = _embedder(vectors)
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "ollama")
+    with patch("ingestion.embed.get_embedding_model", return_value=second):
+        upsert_chunks([_chunk("c0", "alpha")], collection=collection)
+
+    second.embed_documents.assert_called_once_with(["alpha"])

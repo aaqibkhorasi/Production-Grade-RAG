@@ -14,12 +14,8 @@ RETRY_BACKOFF_SECONDS = 5
 logger = logging.getLogger(__name__)
 
 
-def download_entry(entry: ManifestEntry, raw_dir: Path = RAW_DIR) -> Path:
-    raw_dir.mkdir(parents=True, exist_ok=True)
-    dest = raw_dir / entry.filename
-    if dest.exists():
-        return dest
-
+def fetch_entry(entry: ManifestEntry) -> bytes:
+    """Fetch one source, retrying, and reject a body too short to be the document."""
     failure: Exception | None = None
     for attempt in range(DOWNLOAD_ATTEMPTS):
         if attempt:
@@ -45,12 +41,20 @@ def download_entry(entry: ManifestEntry, raw_dir: Path = RAW_DIR) -> Path:
             logger.warning("download %s attempt %d: %s", entry.filename, attempt + 1, failure)
             continue
 
-        dest.write_bytes(response.content)
-        return dest
+        return response.content
 
     raise RuntimeError(
         f"Could not download {entry.filename} after {DOWNLOAD_ATTEMPTS} attempts: {failure}"
     )
+
+
+def download_entry(entry: ManifestEntry, raw_dir: Path = RAW_DIR) -> Path:
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    dest = raw_dir / entry.filename
+    if dest.exists():
+        return dest
+    dest.write_bytes(fetch_entry(entry))
+    return dest
 
 
 def download_corpus(raw_dir: Path = RAW_DIR) -> list[Path]:

@@ -1,0 +1,97 @@
+name: Source watch
+
+# Weekly: fetch each SBA source in ingestion/manifest.py and compare its
+# extracted text with the committed copy in data/raw/. When one differs, open a
+# PR that replaces it, then run CI on that branch so the eval shows whether the
+# answers still hold before anyone merges.
+#
+# This job holds no AWS credentials: it only downloads, commits and opens a PR.
+# The eval runs in ci.yml, with the same secrets and the same bedrock-eval queue
+# as every other run.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write       # push the source-watch branch
+  pull-requests: write  # open the PR
+  actions: write        # dispatch ci.yml on that branch
+
+concurrency:
+  group: source-watch
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Compare published sources with data/raw
+        id: check
+        run: python -m scripts.check_sources --apply --summary "$RUNNER_TEMP/summary.md"
+
+      - name: Show the comparison on the run page
+        if: always()
+        run: |
+          {
+            echo "## Source watch"
+            cat "$RUNNER_TEMP/summary.md" 2>/dev/null || echo "No summary was written."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open a PR with the new sources
+        if: steps.check.outputs.changed != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGED: ${{ steps.check.outputs.changed }}
+        run: |
+          # One open source-watch PR at a time: a second would carry the same files.
+          open=$(gh pr list --state open --json headRefName \
+                   --jq '[.[] | select(.headRefName | startswith("source-watch/"))] | length')
+          if [ "$open" != "0" ]; then
+            echo "::notice::A source-watch PR is already open; review it first. Changed now: $CHANGED"
+            exit 0
+          fi
+
+          branch="source-watch/$(date -u +%Y-%m-%d)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add data/raw
+          git commit -m "Update changed SBA sources: $CHANGED"
+          git push -u origin "$branch"
+
+          {
+            echo "The weekly source watch found published text that differs from the committed snapshot."
+            echo
+            cat "$RUNNER_TEMP/summary.md"
+            echo
+            echo "Before merging:"
+            echo "- Check the **eval** check on this PR. It rebuilds the index from these files and runs the golden set; a hard-gate failure means an answer the golden set expects has changed."
+            echo "- If the eval fails because the rule itself changed, update \`eval/golden_qa.json\` (and \`effective_date\` in \`ingestion/manifest.py\`) on this branch."
+            echo "- A deployed instance keeps answering from the old index until \`POST /ingest\` runs after the merge."
+          } > "$RUNNER_TEMP/body.md"
+
+          gh pr create --base main --head "$branch" \
+            --title "Update changed SBA sources ($(date -u +%Y-%m-%d))" \
+            --body-file "$RUNNER_TEMP/body.md"
+
+          # A PR opened with GITHUB_TOKEN does not trigger pull_request
+          # workflows; workflow_dispatch is allowed, and its checks land on the
+          # same commit, which is what branch protection looks at.
+          gh workflow run ci.yml --ref "$branch"
+
+      - name: Fail if a source could not be checked
+        if: steps.check.outputs.failed != ''
+        env:
+          FAILED: ${{ steps.check.outputs.failed }}
+        run: |
+          echo "::error::Could not fetch or parse: $FAILED (see the summary above)"
+          exit 1
