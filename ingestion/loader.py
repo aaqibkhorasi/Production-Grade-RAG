@@ -1,5 +1,3 @@
-import hashlib
-import logging
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -10,8 +8,6 @@ from bs4 import BeautifulSoup
 from pypdf import PdfReader
 
 from ingestion.manifest import ManifestEntry
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -233,58 +229,10 @@ def _build_sections(text: str, headings: list[tuple[str, int]]) -> tuple[Section
 
 _LOADERS = {"docx": _load_docx, "pdf": _load_pdf, "html": _load_html}
 
-_DOCLING_HEADER = re.compile(r"<!-- docling version=\S+ source_sha256=([0-9a-f]{64}) -->")
-_DOCLING_IMAGE = "<!-- image -->"
-_DOCLING_PAGE_FURNITURE = re.compile(r"(#{1,6}\s+)?PAGE\s+\d+\s+of\s+\d+\s*", re.IGNORECASE)
-_MD_HEADING = re.compile(r"(#{1,6}) +(.+?)\s*#*\s*")
-
-
-def docling_sibling(pdf_path: Path) -> Path:
-    return pdf_path.with_suffix(".docling.md")
-
-
-def _load_docling_markdown(md_text: str) -> tuple[str, list[tuple[str, int]]]:
-    """Read Docling Markdown: drop the provenance header, turn `#` lines into headings.
-
-    Headings appear in the text as the bare title so _build_sections can find
-    them; tables and other lines are kept verbatim.
-    """
-    lines = md_text.split("\n")
-    if lines and _DOCLING_HEADER.fullmatch(lines[0].strip()):
-        lines = lines[1:]
-    out: list[str] = []
-    headings: list[tuple[str, int]] = []
-    for line in lines:
-        if line.strip() == _DOCLING_IMAGE or _DOCLING_PAGE_FURNITURE.fullmatch(line):
-            continue
-        match = _MD_HEADING.fullmatch(line)
-        if match:
-            title = match.group(2).strip()
-            headings.append((title, len(match.group(1))))
-            out.append(title)
-        else:
-            out.append(line)
-    return "\n".join(out), headings
-
-
-def _load_pdf_preferring_docling(path: Path, filename: str) -> tuple[str, list[tuple[str, int]]]:
-    sibling = docling_sibling(path)
-    if not sibling.exists():
-        return _load_pdf(path)
-    md_text = sibling.read_text(encoding="utf-8")
-    header = _DOCLING_HEADER.fullmatch(md_text.split("\n", 1)[0].strip())
-    if header and header.group(1) == hashlib.sha256(path.read_bytes()).hexdigest():
-        return _load_docling_markdown(md_text)
-    logger.warning("docling markdown stale or malformed for %s; using heuristic loader", filename)
-    return _load_pdf(path)
-
 
 def load_document(entry: ManifestEntry, raw_dir: Path) -> Document:
     path = raw_dir / entry.filename
-    if entry.file_type == "pdf":
-        text, headings = _load_pdf_preferring_docling(path, entry.filename)
-    else:
-        text, headings = _LOADERS[entry.file_type](path)
+    text, headings = _LOADERS[entry.file_type](path)
     extracted = len(text.strip())
     if not extracted:
         raise ValueError(f"No text extracted from {path}")
