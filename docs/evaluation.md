@@ -143,9 +143,9 @@ The cases still below the Relevancy threshold are mostly fee-notice questions, a
 
 Asked *"what is the upfront fee for a short-term 7(a) loan with a maturity of 12 months or less?"*, retrieval returns two chunks, both from the right document, one of them exactly right. It still scores 0.25, because the reranker puts **"Upfront Fee for 7(a) WCP Loans"** first. Both chunks discuss 7(a) loans, maturity bands and a 0.25% rate, and the reranker cannot separate the standard programme from the Working Capital Pilot.
 
-No filtering rule fixes this. Filtering removes chunks; it cannot reorder them, and here the problematic chunk is the top-ranked one. The remaining levers are a stronger reranker, query rewriting that names the programme explicitly, or simply more golden cases so that a change of this size is measurable at all.
+No filtering rule fixes this. Filtering removes chunks; it cannot reorder them, and here the problematic chunk is the top-ranked one. Query rewriting was tried since and did not fix it (see below). The remaining levers are a stronger reranker, or more golden cases so that a change of this size is measurable at all.
 
-That last point is the honest constraint on everything above: **22 cases judged by a sampled LLM cannot resolve differences of two or three cases.** Further tuning against this set would be fitting to noise.
+That last point is the honest constraint on everything above: **25 cases judged by a sampled LLM cannot resolve differences of two or three cases.** Further tuning against this set would be fitting to noise.
 
 ## Docling for the fee notice — measured, not adopted
 
