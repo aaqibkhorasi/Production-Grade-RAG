@@ -49,21 +49,27 @@ Most RAG demos stop at "embed some text, stuff it in a prompt." The interesting 
 
 **Cross-encoder reranking with an adaptive cutoff.** The ~30-candidate pool is re-scored against the question by Bedrock's hosted Cohere reranker (`cohere.rerank-v3-5:0`). `TOP_K = 5` is a ceiling, not a quota: chunks scoring below 85% of the best chunk's score are dropped, so a question with one clear answer returns one chunk and only a genuinely multi-part question returns five. This is what keeps the context from being padded with topically adjacent provisions.
 
-**Two-stage grounding enforcement.** A cheap pre-generation gate declines immediately when nothing relevant was retrieved, skipping the expensive generation path entirely. After generation, a second LLM pass verifies that the drafted answer actually follows from the retrieved chunks. That check is *fail-closed*: any exception, timeout, or unparseable verdict resolves to "not grounded," never to "grounded."
+**Two-stage grounding enforcement.** A cheap pre-generation gate declines immediately when nothing relevant was retrieved, skipping the expensive generation path entirely. After generation, a second LLM pass verifies that the drafted answer actually follows from the retrieved chunks and answers the question that was asked. That check is *fail-closed*: any exception, timeout, or unparseable verdict resolves to "not grounded," never to "grounded."
 
 **Citations as a first-class output.** Every answer carries the source document, effective date, program, and the verbatim chunk text behind it. The UI renders each one as an expandable panel, so a claim can always be traced back to a paragraph.
 
 **Metadata-tagged chunks.** Chunks are tagged with `source_doc`, `effective_date`, and `program` — the fields that matter in a domain where the answer depends on which revision of the SOP is in force.
 
-**CI-gated evaluation.** A 25-case golden set (21 answerable, 4 that should be declined) runs on every push. See [Evaluation](#evaluation) for what blocks a merge and what only gets tracked.
+**Query rewriting on weak retrieval.** When the first search comes back weak, the question is rewritten once into a standalone search query (resolving follow-ups like "and if the maturity is 12 months or less?") and the search is retried before the system declines. The mode was chosen by measurement; see [Architecture](#architecture).
 
-![Production-grade RAG capabilities](docs/diagrams/capabilities.png)
+**Response cache.** Repeated questions replay a stored verified answer without calling a model. The cache key covers everything that can change an answer (models, prompts, thresholds and an index fingerprint), and only stable outcomes are stored.
+
+**Traced, with PII masked first.** Every query is traced to Langfuse step by step, including timings, token counts and user feedback. Bedrock Guardrails masks personal data in those traces before they leave the app.
+
+**CI-gated evaluation.** A 25-case golden set (21 answerable, 4 that should be declined) runs on every push. See [Evaluation](#evaluation) for what blocks a merge and what only gets tracked.
 
 ## Architecture
 
-End to end — ingestion, the live query path (numbered ①–⑩), the Bedrock calls behind each step, and where CI fits:
+One view of the whole system, in five layers: client and API, the query pipeline, models and storage, ingestion, and observability and evaluation. The numbered steps follow one question end to end. Green is the answer path, grey is a decline, and red dashed boxes are what is not built yet (see [Before deploying publicly](#before-deploying-publicly)).
 
 ![End-to-end architecture](docs/diagrams/architecture.png)
+
+An animated walk through the steps is in [docs/diagrams/architecture.gif](docs/diagrams/architecture.gif).
 
 The query path itself is a LangGraph state machine:
 
@@ -102,7 +108,7 @@ Sections are then packed to a ~450-token target under an 800-token ceiling, spli
 
 Every chunk is prefixed with its heading path (`Section A > Chapter 4: Fees > Upfront Fee for EWCP loans`). That prefix rides in the chunk text rather than in metadata, so it reaches the embedding, the BM25 index, the generator's context and the citation shown to the user. Without it a chunk about EWCP fees may never contain the word "EWCP".
 
-Both diagrams are editable — the `.drawio` sources live alongside the exports in [docs/diagrams/](docs/diagrams/) and open in [diagrams.net](https://app.diagrams.net) or the draw.io desktop app. The architecture diagram animates the query path when opened in the editor.
+The diagrams are editable. The `.drawio` sources sit next to the exports in [docs/diagrams/](docs/diagrams/) and open in [diagrams.net](https://app.diagrams.net) or the draw.io desktop app. The architecture diagram animates its query path when opened in the editor.
 
 ## Prerequisites
 
