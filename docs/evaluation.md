@@ -100,7 +100,8 @@ A `NonAdvice` metric was tried and removed. It scored 0.0 on accurate restatemen
 ## Running it
 
 ```bash
-pytest eval/          # needs AWS credentials, ~8 minutes, real Bedrock spend
+pytest eval/                          # golden set + judge cases: needs AWS credentials, ~7 minutes, real Bedrock spend
+pytest eval/test_judge_cases.py       # judge cases only, ~15 seconds
 ```
 
 The table prints to the terminal afterwards. `EVAL_JUDGE_MODEL_ID` overrides the judge model if you want to trade cost against the occasional malformed verdict.
@@ -231,7 +232,19 @@ So a weak first attempt under `on_weak` costs the rewrite call plus a second emb
 
 The middle row is why the earlier questions are included. On its own, the follow-up does not say what it is asking about, so the judge rejected a correct answer. The tracked metrics match the `on_weak` run above case for case. The only difference is that Contextual Precision for mt-02 was skipped as a judge error in the final run. This is expected, because the change affects only whether an answer is shown as Verified, not the answer itself.
 
-**What it does not show.** No golden case has a well-sourced answer to the wrong question, so this run does not show the judge rejecting one. The WCP-versus-7(a) confusion under "What the label does not catch" below is a retrieval problem and is still open.
+**What it does not show.** No golden case has a well-sourced answer to the wrong question, so this run does not show the judge rejecting one. The judge cases below test that directly. The WCP-versus-7(a) confusion under "What the label does not catch" below is a retrieval problem and is still open.
+
+### Judge cases: wrong-question answers
+
+`eval/test_judge_cases.py` calls the grounding judge directly with 11 fixed answers over six real chunks of the FY 2026 fee notice (stored verbatim in `eval/judge_cases.json`, so a later source update cannot change them). Every sentence of each negative is copied from that context; what makes it wrong is the question it answers.
+
+| Kind | Cases | Expected | Result |
+| --- | --- | --- | --- |
+| Correct answers (WCP band, annual service fee, short-term fee with the manufacturer exception, EWCP band, a WCP follow-up) | 5 | GROUNDED | 5/5 |
+| Wrong maturity band, wrong fee, wrong programme band, an answer about a different fee, a follow-up answered for the wrong band | 5 | NOT_GROUNDED | 5/5 |
+| Right band but missing the 0% manufacturer exception the notice states first | 1 | NOT_GROUNDED | 1/1 |
+
+The last row was written as a correct answer. The judge rejected it the same way on three runs, citing the omitted exception, and on reading the notice the judge was right, so it became a negative and the positive now includes the exception. These cases are hard gates in CI (about 11 extra judge calls, ~15 s). Eleven cases on one document show the check works on this kind of mistake; they do not measure how often it misses one elsewhere.
 
 ## The judge was not running deterministically
 
