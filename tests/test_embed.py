@@ -1,5 +1,7 @@
 from unittest.mock import Mock, patch
 
+import pytest
+
 import chromadb
 
 from ingestion.chunker import Chunk
@@ -66,12 +68,80 @@ def test_delete_chunks_for_source_removes_only_matching_chunks():
     assert remaining["metadatas"][0]["source_doc"] == "other.docx"
 
 
-def test_upsert_writes_heading_path_metadata():
-    collection = Mock()
+def test_upsert_writes_heading_path_and_embedding_metadata():
+    collection = chromadb.EphemeralClient().get_or_create_collection("test-metadata")
     fake_embedder = Mock()
     fake_embedder.embed_documents.return_value = [[0.1, 0.2]]
 
-    with patch("ingestion.embed.get_embedding_model", return_value=fake_embedder):
+    with patch("ingestion.embed.get_embedding_model", return_value=fake_embedder), \
+         patch("ingestion.embed.embedding_model_id", return_value="titan-v2"):
         upsert_chunks([_make_chunk("h1", 0)], collection=collection)
 
-    assert collection.upsert.call_args.kwargs["metadatas"][0]["heading_path"] == "Section A > Fees"
+    metadata = collection.get(ids=["h1"], include=["metadatas"])["metadatas"][0]
+    assert metadata["heading_path"] == "Section A > Fees"
+    assert metadata["embedding_model"] == "titan-v2"
+    assert len(metadata["text_sha256"]) == 64
+
+
+def _chunk(chunk_id: str, text: str, index: int = 0) -> Chunk:
+    return Chunk(
+        chunk_id=chunk_id, text=text, source_doc="sop.docx",
+        effective_date="2026-10-01", program="core", chunk_index=index,
+        heading_path="Section A > Fees",
+    )
+
+
+def _embedder(model_vectors):
+    fake = Mock()
+    fake.embed_documents.side_effect = lambda texts: [model_vectors[t] for t in texts]
+    return fake
+
+
+def test_reingest_embeds_only_new_or_changed_text():
+    collection = chromadb.EphemeralClient().get_or_create_collection("test-reuse")
+    vectors = {"alpha": [0.1, 0.2], "beta": [0.3, 0.4], "gamma": [0.5, 0.6]}
+    first = _embedder(vectors)
+    with patch("ingestion.embed.get_embedding_model", return_value=first), \
+         patch("ingestion.embed.embedding_model_id", return_value="titan-v2"):
+        upsert_chunks([_chunk("c0", "alpha", 0), _chunk("c1", "beta", 1)], collection=collection)
+
+    second = _embedder(vectors)
+    # "beta" moved to a new position (id c2) and "gamma" is new: only gamma is embedded.
+    with patch("ingestion.embed.get_embedding_model", return_value=second), \
+         patch("ingestion.embed.embedding_model_id", return_value="titan-v2"):
+        upsert_chunks([_chunk("c0", "alpha", 0), _chunk("c1", "gamma", 1), _chunk("c2", "beta", 2)],
+                      collection=collection)
+
+    second.embed_documents.assert_called_once_with(["gamma"])
+    stored = collection.get(ids=["c2"], include=["embeddings"])["embeddings"][0]
+    assert list(stored) == pytest.approx([0.3, 0.4])
+
+
+def test_reingest_reembeds_everything_when_the_embedding_model_changes():
+    collection = chromadb.EphemeralClient().get_or_create_collection("test-model-change")
+    vectors = {"alpha": [0.1, 0.2]}
+    with patch("ingestion.embed.get_embedding_model", return_value=_embedder(vectors)), \
+         patch("ingestion.embed.embedding_model_id", return_value="titan-v2"):
+        upsert_chunks([_chunk("c0", "alpha")], collection=collection)
+
+    second = _embedder(vectors)
+    with patch("ingestion.embed.get_embedding_model", return_value=second), \
+         patch("ingestion.embed.embedding_model_id", return_value="other-model"):
+        upsert_chunks([_chunk("c0", "alpha")], collection=collection)
+
+    second.embed_documents.assert_called_once_with(["alpha"])
+
+
+def test_reingest_with_nothing_changed_makes_no_embedding_call():
+    collection = chromadb.EphemeralClient().get_or_create_collection("test-no-change")
+    vectors = {"alpha": [0.1, 0.2]}
+    with patch("ingestion.embed.get_embedding_model", return_value=_embedder(vectors)), \
+         patch("ingestion.embed.embedding_model_id", return_value="titan-v2"):
+        upsert_chunks([_chunk("c0", "alpha")], collection=collection)
+
+    second = _embedder(vectors)
+    with patch("ingestion.embed.get_embedding_model", return_value=second), \
+         patch("ingestion.embed.embedding_model_id", return_value="titan-v2"):
+        assert upsert_chunks([_chunk("c0", "alpha")], collection=collection) == 1
+
+    second.embed_documents.assert_not_called()

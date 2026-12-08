@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from config import env
-from pipeline import observability
+from pipeline import observability, pii
 
 _ISOLATED_VARS = (
     "PII_MASKING",
@@ -37,4 +37,5 @@ def _offline_environment(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(env, "ENV_FILE", Path(tmp_path_factory.getbasetemp()) / "no-such.env")
     monkeypatch.setattr(observability, "client_factory", _no_real_client)
     monkeypatch.setattr(observability, "_client_cache", None)
+    pii.clear_mask_cache()
     yield
