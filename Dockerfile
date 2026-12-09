@@ -5,7 +5,7 @@ RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-FROM python:3.11-slim
+FROM python:3.13-slim
 WORKDIR /app
 # Tags traces with the commit they came from (`unknown` when not passed).
 ARG GIT_SHA=unknown
