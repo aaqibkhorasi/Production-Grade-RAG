@@ -2,7 +2,7 @@
 
 Four numbers describe an answer's quality here. One of them fails the build; three are recorded and watched. This explains what each measures, how it is computed, and why they are treated differently.
 
-The golden set is `eval/golden_qa.json`: 43 hand-written cases, 36 answerable and 7 that must be declined. Each answerable case carries the question, a reference answer, and the source document the answer should cite.
+The golden set is `eval/golden_qa.json`: 45 hand-written cases, 38 answerable and 7 that must be declined. Each answerable case carries the question, a reference answer, and the source document the answer should cite.
 
 The set can grow from real use. Thumbs-down feedback is scored in Langfuse; the owner reviews those traces, adds the useful ones to a `feedback-candidates` dataset with a hand-written expected answer, and `scripts/export_feedback_cases.py` turns them into candidates in the same format. Nothing is added to the golden set automatically: a person reads each candidate and merges it by hand, so the reference answers stay human-written.
 
@@ -144,9 +144,9 @@ The cases still below the Relevancy threshold are mostly fee-notice questions, a
 
 Asked *"what is the upfront fee for a short-term 7(a) loan with a maturity of 12 months or less?"*, retrieval returns two chunks, both from the right document, one of them exactly right. It still scores 0.25, because the reranker puts **"Upfront Fee for 7(a) WCP Loans"** first. Both chunks discuss 7(a) loans, maturity bands and a 0.25% rate, and the reranker cannot separate the standard programme from the Working Capital Pilot.
 
-No filtering rule fixes this. Filtering removes chunks; it cannot reorder them, and here the problematic chunk is the top-ranked one. Query rewriting was tried since and did not fix it (see below). The remaining levers are a stronger reranker, or more golden cases so that a change of this size is measurable at all.
+No score-based filtering rule fixes this: those rules remove chunks by score, and here the problematic chunk is the top-ranked one. Query rewriting was tried since and did not fix it (see below). What did is a rule that reads the section heading; see [Program filter](#program-filter-wcp-vs-standard-7a--measured-adopted).
 
-That last point is the honest constraint on everything above: **25 cases judged by a sampled LLM cannot resolve differences of two or three cases.** Further tuning against this set would be fitting to noise. (The set has since grown to 43; see below. The measurements in this section were made on 25.)
+That last point is the honest constraint on everything above: **25 cases judged by a sampled LLM cannot resolve differences of two or three cases.** Further tuning against this set would be fitting to noise. (The set has since grown to 45; see below. The measurements in this section were made on 25.)
 
 ## The golden set grew from 25 to 43 cases
 
@@ -171,6 +171,28 @@ One case changed source during writing. The alternative size standard was first 
 | Contextual Relevancy below / mean | 5 of 21 / 0.723 | 8 of 15 / 0.657 | 14 of 36 / 0.695 |
 
 The original cases score as they did before, so the larger set did not move the earlier results. The new cases repeat the known pattern: Precision is high (the right chunk is ranked first) while Relevancy is low, because chunks kept alongside it only partly address the question. One judge call failed and was skipped. A full run now takes about 14 minutes.
+
+## Program filter: WCP vs standard 7(a) — measured, adopted
+
+Asked about a standard 7(a) short-term fee, Cohere ranked "Upfront Fee for 7(a) WCP Loans" (0.934) above the correct section (0.911). The fee notice gives each program its own section with its own numbers, written in near-identical words, and the reranker cannot separate them. A stronger reranker was considered and not tried: Amazon Rerank is not offered in us-east-1.
+
+**The rule** ([pipeline/programs.py](../pipeline/programs.py), applied in `retrieve`): after reranking, drop a chunk whose own section heading names a loan program that neither the question nor the user's earlier turns mention. The programs are WCP, EWCP, MARC, CAPLines, SBA Express, Export Express, International Trade, 7(a) Small and Community Advantage. 504 is not tagged, because the SOP's title names it above almost every chunk. If nothing that remains clears the grounding gate, the full ranking stands. Rerank now scores every candidate rather than the top five, so five remain to choose from after dropping.
+
+Two versions were measured, one full run each, against the run without the rule. Two cases naming WCP and EWCP (`notice-10`, `notice-11`) were added first, so that the rule is also tested on questions that do name a program.
+
+| 36 answerable cases in all three runs | No filter | Any heading in the path | **Own section heading only** |
+| --- | --- | --- | --- |
+| Faithfulness below / mean | 16 / 0.728 | 16 / 0.746 | **15 / 0.753** |
+| Contextual Precision below / mean | 3 / 0.944 | 1 / 0.979 | **1 / 0.979** |
+| Contextual Relevancy below / mean | 13 / 0.696 | 15 / 0.684 | **14 / 0.706** |
+
+**Why the section heading, not the whole path.** The SOP's program chapters (CAPLines, International Trade, 7(a) Small & SBA Express) restate general rules, such as equity injection and standby debt, under plain headings like "Underwriting". Matching any heading in the path dropped those copies too. `sop-06` fell from 0.80 to 0.50 Relevancy, and Relevancy overall got worse. Matching only the section's own heading keeps them, and `sop-06` scored 1.00.
+
+**What it fixed.** `notice-05` now leads with the standard short-term fee, and the WCP section is gone from it and from `notice-01`, `-02`, `-04` and `-07`. `mt-02` no longer carries MARC or EWCP sections (Precision 0.50 → 1.00). `notice-10` and `notice-11`, which name a program, keep their program's section and pass.
+
+**What it did not fix.** `notice-05` Relevancy barely moved (0.25 → 0.29), because a general SOP fee chunk now fills the second slot. `sop-01` and `sop-04` scored lower: they lost sections whose own heading names a program ("Underwriting 7(a) Small Loans", "SBA Express, Export Express, and 7(a) Small Loans"). Their answers still come from a program-neutral chunk, and the hard gates held, 45 of 45.
+
+All three means improved over no filter, and the changes are a few cases each, so this is a small improvement measured on one run per version. The deterministic argument carries it: an answer about a standard 7(a) loan should not be built from the WCP fee table.
 
 ## Docling for the fee notice — measured, not adopted
 
@@ -256,7 +278,7 @@ So a weak first attempt under `on_weak` costs the rewrite call plus a second emb
 
 The middle row is why the earlier questions are included. On its own, the follow-up does not say what it is asking about, so the judge rejected a correct answer. The tracked metrics match the `on_weak` run above case for case. The only difference is that Contextual Precision for mt-02 was skipped as a judge error in the final run. This is expected, because the change affects only whether an answer is shown as Verified, not the answer itself.
 
-**What it does not show.** No golden case has a well-sourced answer to the wrong question, so this run does not show the judge rejecting one. The judge cases below test that directly. The WCP-versus-7(a) confusion under "What the label does not catch" below is a retrieval problem and is still open.
+**What it does not show.** No golden case has a well-sourced answer to the wrong question, so this run does not show the judge rejecting one. The judge cases below test that directly. The WCP-versus-7(a) confusion under "What the label does not catch" below is a retrieval problem, since addressed by the [program filter](#program-filter-wcp-vs-standard-7a--measured-adopted).
 
 ### Judge cases: wrong-question answers
 
@@ -343,4 +365,4 @@ Two consecutive runs (identical code and index, judge at `temperature=0`):
 
 **Caveats.** Eighteen answerable cases is small; a margin of 1.22 versus 3 is a clear miss on this set but not a precise estimate of the true effect. The two runs agree because the judge is pinned to `temperature=0`, so they are close to one measurement, not two independent ones. Faithfulness is itself a judge score with known blind spots (see above).
 
-**What the label does not catch.** The known confusion between a WCP (Working Capital Pilot) answer and a standard 7(a) answer is not flagged by the tier: both can come from one document with a clear top passage and be labelled confident while describing the wrong program.
+**What the label does not catch.** The confusion between a WCP (Working Capital Pilot) answer and a standard 7(a) answer is not flagged by the tier: both can come from one document with a clear top passage and be labelled confident while describing the wrong program. The [program filter](#program-filter-wcp-vs-standard-7a--measured-adopted) now keeps the WCP section out of a standard 7(a) answer; the tier still would not flag it if a program-specific rule slipped through under a plain heading.

@@ -1,7 +1,7 @@
 import pytest
 
 from pipeline import cache as cache_mod
-from pipeline import grounding_gate, rerank, retrieve
+from pipeline import grounding_gate, programs, rerank, retrieve
 from pipeline.cache import (
     ResponseCache,
     cache_enabled,
@@ -43,6 +43,7 @@ KEY_COMPONENTS = {
     "cross_source_tie_ratio": _set_attr(retrieve, "CROSS_SOURCE_TIE_RATIO", 0.5),
     "gate_threshold": _set_attr(grounding_gate, "GROUNDING_GATE_THRESHOLD", grounding_gate.GROUNDING_GATE_THRESHOLD + 0.1),
     "rewrite_mode": _set_env("REWRITE_MODE", "always"),
+    "program_patterns": _set_attr(programs, "PROGRAM_PATTERNS", {"WCP": "other"}),
 }
 
 
