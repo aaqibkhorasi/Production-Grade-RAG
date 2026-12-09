@@ -217,6 +217,20 @@
     "expected_source_doc": "notice_7a_fees_fy2026.pdf"
   },
   {
+    "id": "notice-10",
+    "category": "answerable",
+    "question": "What is the upfront fee for a 7(a) WCP loan with a maturity of 18 months?",
+    "reference_answer": "0.525 percent of the guaranteed portion of the loan, the rate for 7(a) WCP loans with a maturity of 13 up to 24 months.",
+    "expected_source_doc": "notice_7a_fees_fy2026.pdf"
+  },
+  {
+    "id": "notice-11",
+    "category": "answerable",
+    "question": "What is the upfront fee for an EWCP loan with a maturity of 30 months?",
+    "reference_answer": "0.80 percent of the guaranteed portion of the loan, the rate for EWCP loans with a maturity of 25 up to 36 months.",
+    "expected_source_doc": "notice_7a_fees_fy2026.pdf"
+  },
+  {
     "id": "mt-01",
     "category": "answerable",
     "history": [

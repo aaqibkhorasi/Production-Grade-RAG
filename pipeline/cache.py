@@ -17,7 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from config.settings import chat_model_id, embedding_signature, rewrite_mode
-from pipeline import grounding_gate, rerank, retrieve
+from pipeline import grounding_gate, programs, rerank, retrieve
 
 CACHED_FIELDS = (
     "answer",
@@ -64,6 +64,7 @@ def cache_key(question: str, fingerprint: str) -> str:
         retrieve.CANDIDATE_K,
         retrieve.RELEVANCE_RATIO,
         retrieve.CROSS_SOURCE_TIE_RATIO,
+        programs.PROGRAM_PATTERNS,
         grounding_gate.GROUNDING_GATE_THRESHOLD,
         rewrite_mode(),
         fingerprint,

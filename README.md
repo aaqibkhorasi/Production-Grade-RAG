@@ -65,7 +65,7 @@ Most RAG demos stop at "embed some text, stuff it in a prompt." The interesting 
 
 **Traced, with PII masked first.** Every query is traced to Langfuse step by step, including timings, token counts and user feedback. Bedrock Guardrails masks personal data in those traces before they leave the app.
 
-**CI-gated evaluation.** A 43-case golden set (36 answerable, 7 that should be declined) and 11 grounding-judge cases run on every push. See [Evaluation](#evaluation) for what blocks a merge and what only gets tracked.
+**CI-gated evaluation.** A 45-case golden set (38 answerable, 7 that should be declined) and 11 grounding-judge cases run on every push. See [Evaluation](#evaluation) for what blocks a merge and what only gets tracked.
 
 ## Architecture
 
@@ -314,7 +314,7 @@ pytest eval/        # golden set + judge cases — needs AWS credentials, ~14 mi
 
 ## Evaluation
 
-`eval/golden_qa.json` holds 43 hand-written cases with reference answers and the source document each should cite. [docs/evaluation.md](docs/evaluation.md) explains what each metric measures and how it is calculated; the short version is that the suite splits into two tiers:
+`eval/golden_qa.json` holds 45 hand-written cases with reference answers and the source document each should cite. [docs/evaluation.md](docs/evaluation.md) explains what each metric measures and how it is calculated; the short version is that the suite splits into two tiers:
 
 **Hard gates — these fail the build.** The golden-set gates assert on the pipeline's own output: the `grounded` flag and the cited documents. The judge cases assert on the judge's verdict at temperature 0, which gave the same result on repeated runs.
 - an answerable question must produce `grounded=True`
@@ -328,16 +328,16 @@ They are non-blocking on purpose. During development the judge was measurably th
 
 A `NonAdvice` metric was tried and removed: in a regulatory-explainer domain it scored 0.0 on accurate restatements of SBA policy, which is exactly what the system is supposed to produce.
 
-**What the tracked metrics currently say.** The latest full run (43 cases, `REWRITE_MODE=on_weak`):
+**What the tracked metrics currently say.** The latest full run (45 cases, `REWRITE_MODE=on_weak`, program filter on):
 
 | | Result |
 | --- | --- |
-| Hard gates (grounded + cites the expected document) | 43 of 43 |
-| Faithfulness below threshold / mean | 16 of 36 / 0.728 |
-| Contextual Precision below threshold / mean | 3 of 35 / 0.944 |
-| Contextual Relevancy below threshold / mean | 14 of 36 / 0.695 |
+| Hard gates (grounded + cites the expected document) | 45 of 45 |
+| Faithfulness below threshold / mean | 15 of 38 / 0.766 |
+| Contextual Precision below threshold / mean | 1 of 37 / 0.980 |
+| Contextual Relevancy below threshold / mean | 16 of 38 / 0.680 |
 
-(Counts below 36 mean the judge errored on that metric for a case and it was skipped.) The original 21 answerable cases scored as before (Faithfulness 10 of 21 below threshold, mean 0.688); the 18 cases added in December 2026 are described in [docs/evaluation.md](docs/evaluation.md#the-golden-set-grew-from-25-to-43-cases). Faithfulness is the weakest signal and also the least reliable judge; see below.
+(Counts below 38 mean the judge errored on that metric for a case and it was skipped.) How the set grew from 25 cases, and what the program filter changed, are in [docs/evaluation.md](docs/evaluation.md#the-golden-set-grew-from-25-to-43-cases) and [below it](docs/evaluation.md#program-filter-wcp-vs-standard-7a--measured-adopted). Faithfulness is the weakest signal and also the least reliable judge; see below.
 
 **How retrieval got there.** The chart is the earlier experiment, measured on the 18 answerable cases the golden set had then: provision-aware chunking, then an adaptive relevance floor.
 
@@ -394,8 +394,8 @@ The app is built to run locally or behind a trusted network. These gaps need clo
 - **The grounding gate threshold is not empirically calibrated.** `0.2` is a conservative starting value chosen from observed rerank score distributions, not tuned against labelled data.
 - **PDF heading detection is heuristic.** A PDF carries no structural markup, so headings are inferred from line length, capitalisation, a trailing colon, and a `Heading: body` split for lines that wrap. The rules are fitted to this notice; a differently formatted one may need them revisited. Docling was measured as an alternative and lost (relevancy rose on some fee-notice cases but did not offset two new hard-gate failures and a worse notice-05); see [docs/evaluation.md](docs/evaluation.md#docling-for-the-fee-notice--measured-not-adopted).
 - **Follow-up questions retrieve less well than standalone ones.** Retrieval folds the user's last two questions into the search for a follow-up such as "Is there an exception for manufacturers?", but the folded text can still score below the grounding gate. Query rewriting (`REWRITE_MODE=on_weak`, the default) fixes golden case `mt-03`, which `off` declined. Under `on_weak`, `mt-03` still scores low on Precision (0.33) and Relevancy (0.50), `mt-02` remains weak (Faithfulness 0.00, Relevancy 0.42), and `mt-01` scores well; see [docs/evaluation.md](docs/evaluation.md#query-rewriting--measured-on_weak-adopted).
-- **The reranker confuses neighbouring loan programmes.** Asked about a short-term 7(a) loan, it ranks "Upfront Fee for 7(a) WCP Loans" above the rule that answers the question: both chunks discuss 7(a) loans, maturity bands and a 0.25% rate. This is the clearest cause of the fee-notice Relevancy failures (notice-05 scores 0.25), and no filtering rule reaches it — filtering removes chunks, it cannot reorder them, and here the problem is the top-ranked one. Query rewriting was tried and did not fix it (notice-05 Relevancy stayed at 0.25 under `on_weak` and was 0.36 under `always`); see [docs/evaluation.md](docs/evaluation.md#query-rewriting--measured-on_weak-adopted). A stronger reranker is the untried lever.
-- **The golden set is too small to resolve small changes.** 43 cases judged by a sampled LLM still cannot distinguish a two- or three-case difference from noise, which is the honest limit on every measurement in this repo. More cases would buy more than more tuning.
+- **The reranker cannot tell neighbouring loan programs apart; a heading rule covers it.** Asked about a short-term 7(a) loan, Cohere ranked "Upfront Fee for 7(a) WCP Loans" above the rule that answers the question. Retrieval now drops a chunk whose own section heading names a program (WCP, EWCP, MARC, CAPLines, SBA Express, Export Express, International Trade, 7(a) Small, Community Advantage) that the question and its earlier turns never mention ([pipeline/programs.py](pipeline/programs.py)). It relies on headings: a program-specific rule under a plain heading is not caught, and a question that refers to a program without naming it keeps the full ranking only when nothing else clears the gate. See [docs/evaluation.md](docs/evaluation.md#program-filter-wcp-vs-standard-7a--measured-adopted).
+- **The golden set is too small to resolve small changes.** 45 cases judged by a sampled LLM still cannot distinguish a two- or three-case difference from noise, which is the honest limit on every measurement in this repo. More cases would buy more than more tuning.
 - **The keyword index and the response cache are per-process and in-memory.** Each worker or replica holds its own copy, so neither survives horizontal scaling, and a re-ingest through the CLI while the API is running needs an API restart before either reflects the new index. `POST /ingest` refreshes both in its own process.
 - **The judge's question check is tested on a small set.** `eval/test_judge_cases.py` gives the grounding judge answers built from real fee-notice text: five correct answers and six that are fully sourced but wrong for the question asked (the wrong maturity band, fee or programme, a follow-up answered for the wrong band, or an answer missing a stated exception). All 11 pass, and the run takes about 15 seconds. Eleven cases on one document show the check works on this kind of mistake, not how often it misses one on others.
 - **The corpus is a fixed snapshot.** The documents in `data/raw/` are the revisions the index and every measurement in this repo were built from. The weekly source watch (see [CI](#ci)) opens a pull request when the text at a manifest URL changes, but a revision published at a new URL needs a manual update. To move to a newer SOP, notice or CFR revision by hand, update the URL and `effective_date` in `ingestion/manifest.py`, delete the old file from `data/raw/`, run `python -m ingestion.download_corpus` and `python -m ingestion.orchestrator`, re-run `pytest eval/`, and commit the new file.
