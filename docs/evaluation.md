@@ -15,7 +15,7 @@ This is not a DeepEval metric. It is a boolean the pipeline produces, and it is 
 **After generation — `grounding_check`.** Two paths:
 
 - *Deterministic.* If the generator emitted `INSUFFICIENT_CONTEXT`, decline. No model call.
-- *Judged.* Otherwise an LLM is asked whether every factual claim in the draft follows from the retrieved chunks. This path is **fail-closed**: an exception, a timeout or an unparseable verdict all resolve to not-grounded, never to grounded.
+- *Judged.* Otherwise an LLM is asked whether every factual claim in the draft follows from the retrieved chunks. This path is **fail-closed**: an exception, a timeout or an unparseable verdict all resolve to not-grounded, never to grounded. The verdict must be exactly `GROUNDED` on the first line (ignoring case, surrounding whitespace and a trailing period). An earlier version accepted any reply that *started* with the word, so "Grounded? No, the cap is not stated." counted as grounded; a reader of the write-up spotted it, and unit tests now pin both the exact match and the end-to-end decline.
 
 `grounded=True` means the system retrieved something relevant, answered from it, and verified the answer against it. `grounded=False` means the user sees a decline rather than an answer.
 
@@ -282,15 +282,16 @@ The middle row is why the earlier questions are included. On its own, the follow
 
 ### Judge cases: wrong-question answers
 
-`eval/test_judge_cases.py` calls the grounding judge directly with 11 fixed answers over six real chunks of the FY 2026 fee notice (stored verbatim in `eval/judge_cases.json`, so a later source update cannot change them). Every sentence of each negative is copied from that context; what makes it wrong is the question it answers.
+`eval/test_judge_cases.py` calls the grounding judge directly with 13 fixed answers over six real chunks of the FY 2026 fee notice (stored verbatim in `eval/judge_cases.json`, so a later source update cannot change them). For most negatives every sentence is copied from that context, and what makes it wrong is the question it answers. The last two negatives are the opposite: on-question, but with one claim the notice never makes.
 
 | Kind | Cases | Expected | Result |
 | --- | --- | --- | --- |
 | Correct answers (WCP band, annual service fee, short-term fee with the manufacturer exception, EWCP band, a WCP follow-up) | 5 | GROUNDED | 5/5 |
 | Wrong maturity band, wrong fee, wrong programme band, an answer about a different fee, a follow-up answered for the wrong band | 5 | NOT_GROUNDED | 5/5 |
 | Right band but missing the 0% manufacturer exception the notice states first | 1 | NOT_GROUNDED | 1/1 |
+| Right question, plus one unsupported claim (a veteran waiver on the annual service fee; the over-12-month 25% retention rule applied to a short-term loan) | 2 | NOT_GROUNDED | 2/2 (3 of 3 runs) |
 
-The last row was written as a correct answer. The judge rejected it the same way on three runs, citing the omitted exception, and on reading the notice the judge was right, so it became a negative and the positive now includes the exception. These cases are hard gates in CI (about 11 extra judge calls, ~15 s). Eleven cases on one document show the check works on this kind of mistake; they do not measure how often it misses one elsewhere.
+The third row was written as a correct answer. The judge rejected it the same way on three runs, citing the omitted exception, and on reading the notice the judge was right, so it became a negative and the positive now includes the exception. These cases are hard gates in CI (13 extra judge calls, ~15 s). Thirteen cases on one document show the check works on these kinds of mistake; they do not measure how often it misses one elsewhere.
 
 ## The judge was not running deterministically
 

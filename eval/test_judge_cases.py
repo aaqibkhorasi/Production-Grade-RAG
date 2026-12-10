@@ -15,6 +15,12 @@ written as a positive; the judge rejected it the same way on three runs, and
 on reading the notice the judge is right, so it is kept as a negative and the
 positive (judge-pos-03) now states the exception.
 
+judge-neg-07 and judge-neg-08 are on-question and mostly copied from the
+context, but each adds one claim the notice never makes: a veteran waiver on
+the annual service fee, and the 25% lender-retention rule (which the notice
+states only for loans over 12 months) applied to a short-term loan. They test
+the plainest hallucination: right question, one unsupported sentence.
+
 The context is six real chunks of the FY 2026 7(a) fee notice, stored verbatim
 in judge_cases.json so a later source update cannot change what is tested.
 

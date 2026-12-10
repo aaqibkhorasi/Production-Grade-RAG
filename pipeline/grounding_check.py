@@ -41,6 +41,20 @@ def _question_block(state: QueryState) -> str:
     return f"Earlier questions in this conversation:\n{lines}\nFollow-up question: {question}"
 
 
+def _is_grounded_verdict(content) -> bool:
+    """True only when the reply's first line is exactly GROUNDED (any case,
+    surrounding whitespace and one trailing period allowed). Anything else --
+    "Grounded? No, ...", "GROUNDED_PARTIALLY", an empty reply -- is not a
+    verdict the prompt allows, so it counts as not grounded."""
+    if not isinstance(content, str):
+        return False
+    lines = content.strip().splitlines()
+    if not lines:
+        return False
+    first = lines[0].strip().upper()
+    return first.removesuffix(".") == "GROUNDED"
+
+
 def grounding_check(state: QueryState, chat_model=None) -> QueryState:
     """Post-generation verification: does the draft answer's content actually
     follow from the retrieved chunks? Fail-closed -- any error, exception, or
@@ -71,8 +85,7 @@ def grounding_check(state: QueryState, chat_model=None) -> QueryState:
     response = None
     try:
         response = model.invoke([("system", prompt["system"]), ("human", human)])
-        verdict = (response.content or "").strip().upper()
-        grounded = verdict.startswith("GROUNDED")
+        grounded = _is_grounded_verdict(response.content)
     except Exception as exc:
         # Type only: provider errors can echo the request text.
         logger.error(
