@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--fg:#e6edf3;--dim:#8b949e;--green:#3fb950;--red:#f85149;--blue:#58a6ff;}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--fg);font-family:"SF Mono",Menlo,Consolas,monospace;width:1600px;padding:44px 48px 36px}
+  .prompt{color:var(--green);font-size:15px;margin-bottom:10px}
+  .prompt span{color:var(--dim)}
+  h1{font-family:-apple-system,"SF Pro Display","Helvetica Neue",sans-serif;font-size:38px;font-weight:700;letter-spacing:-.5px}
+  .sub{color:var(--dim);font-size:14.5px;margin-top:8px;line-height:1.6}
+  .sub b{color:var(--fg)}
+  table{width:100%;border-collapse:collapse;margin-top:26px;font-size:15px}
+  th{color:var(--dim);font-weight:500;text-align:left;padding:8px 10px;font-size:12px;text-transform:uppercase;letter-spacing:.6px;vertical-align:bottom}
+  th.grp{color:var(--blue);border-bottom:1px solid var(--line);text-align:center;font-size:11.5px}
+  tr.h2 th{border-bottom:1px solid var(--line)}
+  td{padding:13px 10px;border-bottom:1px solid #21262d;vertical-align:top;line-height:1.4}
+  td.f{width:270px}
+  td.f b{font-weight:600;font-size:15.5px}
+  td.f small{display:block;color:var(--dim);font-size:12px;margin-top:3px}
+  td.x{white-space:nowrap}
+  td.x small{display:block;color:var(--dim);font-size:11.5px;margin-top:2px}
+  td.t{color:var(--dim);font-size:12.5px;width:250px}
+  td.t b{color:var(--fg);font-weight:600}
+  .g{color:var(--green)} .r{color:var(--red)} .d{color:var(--dim)}
+  tr.ref td{background:#0f2a1a;border-top:1px solid #238636;border-bottom:1px solid #238636}
+  .sep{border-left:1px solid var(--line)}
+  .foot{margin-top:22px;display:grid;grid-template-columns:1fr 1fr;gap:10px 40px;color:var(--dim);font-size:12.5px;line-height:1.55}
+  .foot b{color:var(--fg);font-weight:600}
+  .repo{margin-top:18px;color:var(--dim);font-size:12.5px;display:flex;justify-content:space-between}
+  .repo span{color:var(--blue)}
+</style></head><body>
+<div class="prompt">$ EVAL_ABLATION=&lt;feature&gt; pytest eval/ <span># remove one feature, re-run everything, compare</span></div>
+<h1>What each part of my RAG pipeline is actually worth</h1>
+<div class="sub">Q&amp;A over U.S. SBA lending rules · 45 golden questions (38 answerable, 7 off-topic) · same day, same index, same judge (Claude Haiku 4.5, temperature 0).<br>
+Each row removes <b>one</b> feature from the full pipeline. <span class="g">green</span> = better than full, <span class="r">red</span> = worse.</div>
+
+<table>
+<tr><th></th><th class="grp" colspan="1">Gate</th><th class="grp sep" colspan="4">Retrieval · did it find the right document?</th><th class="grp sep" colspan="3">Answer quality · LLM judge, mean (cases &lt; 0.7)</th><th></th></tr>
+<tr class="h2"><th>Feature removed</th><th>Hard gates</th><th class="sep">Hit rate</th><th>Top-1 doc</th><th>MRR</th><th>Chunks</th><th class="sep">Faithfulness</th><th>Precision</th><th>Relevancy</th><th>Takeaway</th></tr>
+
+<tr class="ref"><td class="f"><b>Nothing (full pipeline)</b><small>hybrid search → Cohere rerank → 85% floor</small></td>
+ <td class="x"><b>45/45</b></td><td class="x sep">0.974</td><td class="x">0.947</td><td class="x">0.961</td><td class="x">2.4</td>
+ <td class="x sep">0.789<small>(12)</small></td><td class="x">0.997<small>(0)</small></td><td class="x">0.689<small>(12)</small></td>
+ <td class="t">reference row</td></tr>
+
+<tr><td class="f"><b>− Cohere reranker</b><small>top 5 by fused rank, no scores</small></td>
+ <td class="x r"><b>40/45</b></td><td class="x sep g">1.000</td><td class="x r">0.816</td><td class="x r">0.875</td><td class="x r">5.0</td>
+ <td class="x sep r">0.736<small>(15)</small></td><td class="x r">0.943<small>(2)</small></td><td class="x r">0.582<small>(20)</small></td>
+ <td class="t"><b>Biggest loss.</b> Finds the doc but ranks it lower and pads to 5 chunks. Retrieval gate stops 0 of 7 off-topic (full: 3).</td></tr>
+
+<tr><td class="f"><b>− 85% relevance floor</b><small>always keep up to 5 chunks</small></td>
+ <td class="x"><b>45/45</b></td><td class="x sep d">0.974</td><td class="x d">0.947</td><td class="x d">0.961</td><td class="x r">3.7</td>
+ <td class="x sep r">0.746<small>(16)</small></td><td class="x d">0.997<small>(0)</small></td><td class="x r">0.598<small>(18)</small></td>
+ <td class="t"><b>+57% context, all noise.</b> Same documents found; answers get worse.</td></tr>
+
+<tr><td class="f"><b>− BM25 keyword search</b><small>vector search only</small></td>
+ <td class="x r"><b>43/45</b></td><td class="x sep r">0.947</td><td class="x r">0.921</td><td class="x r">0.934</td><td class="x">2.2</td>
+ <td class="x sep g">0.799<small>(9)</small></td><td class="x d">0.994<small>(0)</small></td><td class="x g">0.695<small>(13)</small></td>
+ <td class="t"><b>Loses both manufacturer-exception questions</b> (exact wording). Judge scores on the rest: within noise.</td></tr>
+
+<tr><td class="f"><b>− Vector search</b><small>BM25 keyword search only</small></td>
+ <td class="x r"><b>44/45</b></td><td class="x sep d">0.974</td><td class="x d">0.947</td><td class="x d">0.961</td><td class="x">2.3</td>
+ <td class="x sep r">0.747<small>(14)</small></td><td class="x d">0.997<small>(0)</small></td><td class="x r">0.662<small>(14)</small></td>
+ <td class="t"><b>Finds the same documents, weaker passages.</b> Loses one SOP due-diligence question.</td></tr>
+</table>
+
+<div class="foot">
+ <div><b>Hard gates</b> fail the build: answerable → grounded and cites the expected document; off-topic → declined. All 7 off-topic questions were declined in every run.</div>
+ <div><b>Retrieval columns</b> are retrieval-only and document-level, on the 38 answerable questions. MRR = 1 / rank of the first chunk from the right document. Query rewriting is not applied there.</div>
+ <div><b>Judge columns</b> are means over the 32 cases every run answered, so a run that fails a hard case is not flattered by skipping it. One run per row: 1–2 cases is within noise.</div>
+ <div><b>Cost of the reranker:</b> ~0.5 s per question (retrieval p50 0.94 s vs 0.40 s without it). <b>Cost of this table:</b> ~$1 of Bedrock per full eval run, 5 runs.</div>
+</div>
+<div class="repo"><div>LangGraph · FastAPI · React · Chroma · AWS Bedrock (Claude Haiku 4.5, Titan v2, Cohere Rerank 3.5) · DeepEval</div><span>github.com/aaqibkhorasi/Production-Grade-RAG</span></div>
+</body></html>

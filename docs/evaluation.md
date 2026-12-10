@@ -106,6 +106,33 @@ pytest eval/test_judge_cases.py       # judge cases only, ~15 seconds
 
 The table prints to the terminal afterwards. `EVAL_JUDGE_MODEL_ID` overrides the judge model if you want to trade cost against the occasional malformed verdict.
 
+## Feature ablation — what each part is worth
+
+Hybrid search and the reranker were in the first baseline, so the change-by-change history below never measured them. This does: start from the full pipeline and switch exactly one feature off, then re-run everything. All five runs used the same day, the same index and the same judge (Haiku 4.5 at temperature 0).
+
+- `EVAL_ABLATION=<name> pytest eval/test_golden_qa.py` runs the full eval with one feature off ([eval/ablation.py](../eval/ablation.py)). The switches are patches applied for the eval session only; production code is unchanged and an unset variable patches nothing.
+- `python -m eval.retrieval_metrics --all` ([eval/retrieval_metrics.py](../eval/retrieval_metrics.py)) runs retrieval alone for every configuration and reports hit rate, top-1 document, MRR, chunks kept and how many off-topic questions pass the gate. It makes only embedding and rerank calls.
+
+| Feature removed | Hard gates | Hit rate | Top-1 doc | MRR | Chunks | Faithfulness | Precision | Relevancy |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Nothing (full pipeline) | 45/45 | 0.974 | 0.947 | 0.961 | 2.4 | 0.789 (12) | 0.997 (0) | 0.689 (12) |
+| Cohere reranker | 40/45 | 1.000 | 0.816 | 0.875 | 5.0 | 0.736 (15) | 0.943 (2) | 0.582 (20) |
+| 85% relevance floor | 45/45 | 0.974 | 0.947 | 0.961 | 3.7 | 0.746 (16) | 0.997 (0) | 0.598 (18) |
+| BM25 keyword search | 43/45 | 0.947 | 0.921 | 0.934 | 2.2 | 0.799 (9) | 0.994 (0) | 0.695 (13) |
+| Vector search | 44/45 | 0.974 | 0.947 | 0.961 | 2.3 | 0.747 (14) | 0.997 (0) | 0.662 (14) |
+
+Judge columns are means with the count below 0.7 in brackets, over the 32 cases that every run answered (Precision: 30, where the judge returned a score in every run). Taking each run's own mean instead would flatter a run for skipping the hard cases it failed.
+
+**How each switch works.** `no_bm25` returns no keyword candidates. `no_vector` returns no vector candidates and makes no embedding call. `no_reranker` makes no rerank call: candidates are ordered by reciprocal rank fusion of the two searches (k = 60) and all given score 1.0, so the grounding gate, the relative floor and the cross-source filter, which all read rerank scores, pass everything through and the top five by fused rank remain. That is what the pipeline is without a reranker, not only without its ordering. `no_floor` sets `RELEVANCE_RATIO` to 0, keeping up to five chunks above the gate threshold.
+
+**What it shows.**
+
+- **The reranker is worth the most.** Without it five hard gates fail (`cfr-03`, `mt-02`, `mt-03`, `notice-01`, `notice-04`), every metric falls, and the context pads to five chunks. Hit rate rises to 1.000 only because five chunks give more chances; the right document ranks lower (MRR 0.961 → 0.875). The retrieval gate also stops nothing: with the reranker it declines 3 of the 7 off-topic questions on its own, without it 0. All seven were still declined in the full eval, by the generator's insufficient-context marker and the judge. The reranker costs about 0.5 s per question (retrieval p50 0.94 s against 0.40 s without it).
+- **The relevance floor buys focus, not passes.** Hard gates and retrieval are unchanged, but the context grows 57% (2.4 → 3.7 chunks) and Relevancy falls from 0.689 to 0.598, Faithfulness from 0.789 to 0.746.
+- **BM25 and vector search each rescue different cases.** Without BM25 both manufacturer-exception questions fail (`notice-04`, `mt-03`): the rule names "manufacturers (NAICS sectors 31-33)", wording that keyword search matches directly. Without vector search a due-diligence question fails (`sop-09`) and the judge scores fall. Without BM25 the judge scores on the remaining cases are slightly higher, within the noise of one run.
+
+**Caveats.** One run per configuration, so differences of one or two cases are within noise. Retrieval metrics are document-level, because `expected_source_doc` is the only relevance label the golden set carries; they cannot tell the right section from a neighbouring one in the same document. Query rewriting is not applied in the retrieval-only pass, so `mt-03` counts as a retrieval miss there in every configuration except `no_reranker`; in the full eval the rewrite fixes it. Cost, read from CloudWatch for the full run: 451 Haiku calls, 416K input and 94K output tokens, about $1 including rerank.
+
 ## What the measurements showed
 
 Three retrieval changes were made and measured against the golden set. Recording which ones failed matters as much as which worked — the next person to look will otherwise repeat them.
