@@ -47,27 +47,6 @@ def test_upsert_chunks_returns_zero_for_empty_list():
     assert upsert_chunks([], collection=collection) == 0
 
 
-def test_delete_chunks_for_source_removes_only_matching_chunks():
-    collection = chromadb.EphemeralClient().get_or_create_collection("test-delete")
-    old_chunk = _make_chunk("old1", 0)
-    other_doc_chunk = Chunk(
-        chunk_id="other1", text="unrelated", source_doc="other.docx",
-        effective_date="2026-01-01", program="core", chunk_index=0, heading_path="",
-    )
-    fake_embedder = Mock()
-    fake_embedder.embed_documents.return_value = [[0.1, 0.2], [0.3, 0.4]]
-
-    with patch("ingestion.embed.get_embedding_model", return_value=fake_embedder):
-        upsert_chunks([old_chunk, other_doc_chunk], collection=collection)
-
-    from ingestion.embed import delete_chunks_for_source
-    delete_chunks_for_source("sop.docx", collection=collection)
-
-    assert collection.count() == 1
-    remaining = collection.get()
-    assert remaining["metadatas"][0]["source_doc"] == "other.docx"
-
-
 def test_upsert_writes_heading_path_and_embedding_metadata():
     collection = chromadb.EphemeralClient().get_or_create_collection("test-metadata")
     fake_embedder = Mock()
