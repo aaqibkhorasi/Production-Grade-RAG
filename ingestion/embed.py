@@ -16,11 +16,6 @@ def get_chroma_collection(persist_dir: str = "chroma_db"):
     return client.get_or_create_collection(COLLECTION_NAME)
 
 
-def delete_chunks_for_source(source_doc: str, collection=None, persist_dir: str = "chroma_db") -> None:
-    collection = collection if collection is not None else get_chroma_collection(persist_dir)
-    collection.delete(where={"source_doc": source_doc})
-
-
 def delete_stale_chunks_for_source(
     source_doc: str, keep_ids: list[str], collection=None, persist_dir: str = "chroma_db"
 ) -> int:

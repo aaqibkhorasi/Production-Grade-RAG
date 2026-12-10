@@ -402,6 +402,6 @@ The app is built to run locally or behind a trusted network. These gaps need clo
 
 ## License
 
-[MIT](LICENSE) — Copyright (c) 2026 Aaqib Khorasi.
+[MIT](LICENSE) — Copyright (c) 2026 Aaqib Khorasi. The SBA source documents in `data/raw/` are U.S. government works in the public domain; see [NOTICE](NOTICE).
 
 The SBA and eCFR documents in `data/raw/` are works of the U.S. federal government and are in the public domain (17 U.S.C. § 105); the MIT license covers this project's code, not them. They are included unmodified so every build indexes the same revisions — eCFR serves bot-check pages to automated downloads, and its URL always points at the current text. Originals: [SBA SOP 50 10 8.1](https://legacy.sba.gov/sites/default/files/2026-08/SOP%2050%2010%208.1%20effective%2010.1.2026_0.docx), [13 CFR Part 121 on eCFR](https://www.ecfr.gov/current/title-13/chapter-I/part-121), and the [FY 2026 7(a) fee notice](https://legacy.sba.gov/sites/default/files/2025-08/Info%20Notice%20-%207(a)%20Fees%20FY%202026%20(FINAL%208-28-25).pdf) on SBA.gov.
