@@ -165,3 +165,48 @@ def test_judge_failure_logs_type_only(caplog):
     assert result["grounded"] is False
     assert "RuntimeError" in caplog.text
     assert "secret-token-123" not in caplog.text
+
+
+# The verdict must be exactly GROUNDED. A reply that merely starts with the
+# word -- "Grounded? No, ..." -- once passed a startswith() check, which broke
+# the fail-closed promise. Reported on the dev.to write-up.
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Grounded? No, the cap is not stated.",
+        "GROUNDED? NO",
+        "Grounded, except the cap is not stated.",
+        "GROUNDED_PARTIALLY",
+        "GROUNDEDNESS: low",
+        "Grounded: no",
+        "",
+        "   ",
+        "NOT_GROUNDED",
+        "The answer is GROUNDED",
+    ],
+)
+def test_grounding_check_declines_any_reply_that_is_not_exactly_grounded(reply):
+    fake_model = Mock()
+    fake_model.invoke.return_value = Mock(content=reply)
+
+    result = grounding_check(_state_with_answer("The minimum equity injection is 10%."), chat_model=fake_model)
+
+    assert result["grounded"] is False
+    assert result["citations"] == []
+    assert result["answer"] != "The minimum equity injection is 10%."
+
+
+@pytest.mark.parametrize(
+    "reply",
+    ["GROUNDED", "grounded", "  Grounded  ", "GROUNDED.", "GROUNDED\nEvery claim is in the context."],
+)
+def test_grounding_check_accepts_an_exact_grounded_verdict(reply):
+    fake_model = Mock()
+    fake_model.invoke.return_value = Mock(content=reply)
+
+    result = grounding_check(_state_with_answer("The minimum equity injection is 10%."), chat_model=fake_model)
+
+    assert result["grounded"] is True

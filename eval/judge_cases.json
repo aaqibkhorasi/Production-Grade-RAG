@@ -124,6 +124,18 @@
       "note": "Omits the 0% manufacturer exception the notice states before the fee bands; the judge treats the answer as incomplete.",
       "question": "What is the upfront fee on a standard 7(a) loan with a maturity of 12 months or less?",
       "answer": "For 7(a) loans with a maturity of 12 months or less, the upfront fee is 0.25% of the guaranteed portion of the loan."
+    },
+    {
+      "id": "judge-neg-07",
+      "expect_grounded": false,
+      "question": "What is the Lender's Annual Service Fee for FY 2026?",
+      "answer": "The FY 2026 Lender's Annual Service Fee is 0.55% of the outstanding balance of the guaranteed portion of each loan. The fee is waived for loans made to veteran-owned businesses."
+    },
+    {
+      "id": "judge-neg-08",
+      "expect_grounded": false,
+      "question": "What is the upfront fee for a 7(a) loan with a maturity of 12 months or less?",
+      "answer": "For a 7(a) loan with a maturity of 12 months or less, the upfront fee is 0.25% of the guaranteed portion of the loan. The Lender may retain no more than 25% of this fee."
     }
   ]
 }

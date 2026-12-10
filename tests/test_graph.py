@@ -273,3 +273,35 @@ def test_default_mode_comes_from_settings(monkeypatch):
     monkeypatch.setenv("REWRITE_MODE", "always")
     order, _ = _run_mode(None)
     assert order[0] == "rewrite_query"
+
+
+def test_run_query_declines_when_the_judge_reply_only_starts_with_grounded():
+    """End to end through the real grounding_check: a judge reply of
+    "Grounded? No, ..." must reach the caller as a decline, not an answer."""
+    from unittest.mock import Mock
+
+    from pipeline.grounding_check import _decline_message
+
+    def fake_gate(state):
+        return {**state, "gate_passed": True}
+
+    def fake_generate(state, chat_model=None):
+        return {**state, "answer": "The 504 interest rate cap is 6%.", "citations": state["retrieved_chunks"]}
+
+    judge = Mock()
+    judge.invoke.return_value = Mock(content="Grounded? No, the cap is not stated.", usage_metadata=None)
+
+    with (
+        patch("pipeline.graph.retrieve", side_effect=_fake_retrieve),
+        patch("pipeline.graph.grounding_gate", side_effect=fake_gate),
+        patch("pipeline.graph.generate", side_effect=fake_generate),
+        patch("pipeline.grounding_check.get_chat_model", return_value=judge),
+    ):
+        from pipeline.graph import build_graph
+
+        result = build_graph("off").invoke({"question": "What is the 504 interest rate cap?"})
+
+    judge.invoke.assert_called_once()
+    assert result["grounded"] is False
+    assert result["citations"] == []
+    assert result["answer"] == _decline_message()
