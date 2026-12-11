@@ -300,3 +300,55 @@ def test_load_pdf_does_not_split_short_metadata_headers(tmp_path):
 
     paths = [p for s in sections for p in s.heading_path]
     assert "CONTROL NO.:" not in paths
+
+
+def test_load_pdf_nests_a_for_clause_under_its_fee_heading(tmp_path):
+    # "For loans with a maturity of 12 months or less" is a case of the Upfront
+    # Fee, not a topic of its own. As a peer heading the 0.25% rule lost the
+    # words "Upfront Fee", so a chunk about the short-term fee never named it.
+    sections = _pdf_sections(tmp_path, (
+        "SBA Guaranty Fee (Upfront Fee):\n"
+        "The adjusted FY 2026 Upfront Fee is set out below.\n"
+        "For loans with a maturity of 12 months or less (Short-term loans):\n"
+        "0.25% of the guaranteed portion of the loan.\n"
+    ))
+
+    short_term = [s for s in sections if "0.25%" in s.text][0]
+    assert short_term.heading_path == (
+        "SBA Guaranty Fee (Upfront Fee):",
+        "For loans with a maturity of 12 months or less (Short-term loans):",
+    )
+
+
+def test_load_pdf_ignores_sentences_wrapped_onto_a_heading_shaped_line(tmp_path):
+    # A sentence wrapped across lines leaves fragments that pass the heading
+    # test: one capitalised and cut at a comma, one starting lower-case and
+    # ending in a colon. Taken as headings, they replace the real fee heading
+    # above them and the clauses below nest under a sentence fragment.
+    sections = _pdf_sections(tmp_path, (
+        "SBA Guaranty Fee (Upfront Fee):\n"
+        "Except for Export Working Capital Program (EWCP) loans, Working Capital Program\n"
+        "(WCP) loans, the adjusted FY 2026 Upfront Fee, including SBA-guaranteed and\n"
+        "unguaranteed portions, will be:\n"
+        "For loans with a maturity that exceeds 12 months, the Upfront Fees are:\n"
+        "• For loans of $150,000 or less: 2% of the guaranteed portion.\n"
+    ))
+
+    paths = [p for s in sections for p in s.heading_path]
+    assert not any(p.startswith(("Except for", "unguaranteed")) for p in paths)
+    tiers = [s for s in sections if "2% of the guaranteed" in s.text][0]
+    assert tiers.heading_path[0] == "SBA Guaranty Fee (Upfront Fee):"
+
+
+def test_load_pdf_skips_memo_header_fields(tmp_path):
+    # "TO:" and "SUBJECT:" lines head the memo; they are not provisions, and a
+    # SUBJECT that wraps would otherwise leave its tail as a heading too.
+    sections = _pdf_sections(tmp_path, (
+        "TO: All SBA Employees and 7(a) Lenders\n"
+        "SUBJECT: 7(a) Fees Effective October 1, 2025\n"
+        "for Fiscal Year 2026 and 90-Day Rule\n"
+        "Each year SBA reviews certain fees payable by 7(a) Lenders.\n"
+    ))
+
+    paths = [p for s in sections for p in s.heading_path]
+    assert not any(p.startswith(("TO:", "SUBJECT:", "for Fiscal")) for p in paths)
