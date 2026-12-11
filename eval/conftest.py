@@ -6,6 +6,7 @@ written to the job summary so it renders on the run page; locally it prints to
 the terminal after the run.
 """
 
+import math
 import os
 import statistics
 from pathlib import Path
@@ -34,6 +35,23 @@ class MetricRecorder:
         )
 
 
+@pytest.fixture(scope="session", autouse=True)
+def ablation():
+    """EVAL_ABLATION=<name> switches one retrieval feature off for the whole
+    run (eval/ablation.py). Unset, nothing is patched."""
+    name = os.getenv("EVAL_ABLATION", "").strip()
+    if not name:
+        yield None
+        return
+    from contextlib import ExitStack
+
+    from eval.ablation import apply
+
+    with ExitStack() as stack:
+        apply(name, stack)
+        yield name
+
+
 @pytest.fixture(scope="session")
 def metric_recorder(request) -> MetricRecorder:
     recorder = MetricRecorder()
@@ -56,6 +74,8 @@ def _cell(row: dict | None) -> str:
 def _render(rows: list[dict]) -> str:
     by_case: dict[str, dict[str, dict]] = {}
     for row in rows:
+        if row["metric"] == "Latency":
+            continue  # summarised below, not a per-case column
         by_case.setdefault(row["case_id"], {})[row["metric"]] = row
 
     lines = [
@@ -64,6 +84,8 @@ def _render(rows: list[dict]) -> str:
         "Advisory signals, judged by an LLM. They do not gate the build; the hard",
         "gates are groundedness and citing the expected source document, which are",
         "ordinary pytest assertions and fail the run on their own.",
+        "",
+        f"Ablation: {os.getenv('EVAL_ABLATION', '').strip() or 'none (full pipeline)'}",
         "",
         "| Case | " + " | ".join(METRIC_COLUMNS) + " | Tier (three-tier) |",
         "| --- | " + " | ".join("---" for _ in METRIC_COLUMNS) + " | --- |",
@@ -83,6 +105,17 @@ def _render(rows: list[dict]) -> str:
         threshold = next(r["threshold"] for r in rows if r["metric"] == metric)
         below = sum(1 for s in scores if s < threshold)
         lines.append(f"| {metric} | {below} of {len(scores)} | {statistics.mean(scores):.3f} |")
+
+    latencies = sorted(r["score"] for r in rows if r["metric"] == "Latency" and r["score"] is not None)
+    if latencies:
+        def pct(p: float) -> float:
+            return latencies[max(0, min(len(latencies) - 1, math.ceil(p / 100 * len(latencies)) - 1))]
+
+        lines += [
+            "",
+            f"Pipeline latency over {len(latencies)} questions (graph only, no cache): "
+            f"p50 {pct(50) / 1000:.1f} s, p95 {pct(95) / 1000:.1f} s, max {latencies[-1] / 1000:.1f} s",
+        ]
 
     sep = separation(rows)
     lines += [

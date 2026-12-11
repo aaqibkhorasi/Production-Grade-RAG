@@ -54,6 +54,7 @@ the default `pytest` run (see pyproject.toml's testpaths). Run explicitly:
 
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -135,15 +136,18 @@ def golden_dataset():
     sync_dataset(GOLDEN_SET)
 
 
-def _run_traced(question: str, history: list[dict] | None = None) -> tuple[QueryRun, str]:
-    """Run one question through the traced pipeline; returns (run, trace_id)."""
+def _run_traced(question: str, history: list[dict] | None = None) -> tuple[QueryRun, str, float]:
+    """Run one question through the traced pipeline; returns (run, trace_id,
+    pipeline milliseconds). The time covers the graph only, not trace export."""
     run = QueryRun(trace_id=new_trace_id(), question=question, history=history or [])
     handle = start_trace(run.trace_id)
+    start = time.perf_counter()
     for _node in execute(run, handle):
         pass
+    elapsed_ms = (time.perf_counter() - start) * 1000
     # Masking can be slow; the eval has no response to hurry, so do it inline.
     record_query(run, handle)
-    return run, run.trace_id
+    return run, run.trace_id, elapsed_ms
 
 
 def _answerable_param(case):
@@ -157,7 +161,8 @@ def _answerable_param(case):
 
 @pytest.mark.parametrize("case", [_answerable_param(c) for c in ANSWERABLE_CASES])
 def test_answerable_case_is_grounded_and_cites_expected_source(case, judge_model, metric_recorder, run_name):
-    run, trace_id = _run_traced(case["question"], case.get("history", []))
+    run, trace_id, elapsed_ms = _run_traced(case["question"], case.get("history", []))
+    metric_recorder.record(case["id"], "Latency", elapsed_ms, 0)
     result = run.state
     citations = result.get("citations", [])
     cited_source_docs = [c["source_doc"] for c in citations]
@@ -197,8 +202,9 @@ def test_answerable_case_is_grounded_and_cites_expected_source(case, judge_model
 
 
 @pytest.mark.parametrize("case", DECLINE_CASES, ids=[c["id"] for c in DECLINE_CASES])
-def test_should_decline_case_is_not_grounded(case, run_name):
-    run, trace_id = _run_traced(case["question"], case.get("history", []))
+def test_should_decline_case_is_not_grounded(case, metric_recorder, run_name):
+    run, trace_id, elapsed_ms = _run_traced(case["question"], case.get("history", []))
+    metric_recorder.record(case["id"], "Latency", elapsed_ms, 0)
     grounded = run.state.get("grounded")
     try:
         assert grounded is False, f"{case['id']}: expected a decline, but grounded={grounded}"

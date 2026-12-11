@@ -339,11 +339,15 @@ A `NonAdvice` metric was tried and removed: in a regulatory-explainer domain it 
 
 (Counts below 38 mean the judge errored on that metric for a case and it was skipped.) How the set grew from 25 cases, and what the program filter changed, are in [docs/evaluation.md](docs/evaluation.md#the-golden-set-grew-from-25-to-43-cases) and [below it](docs/evaluation.md#program-filter-wcp-vs-standard-7a--measured-adopted). Faithfulness is the weakest signal and also the least reliable judge; see below.
 
-**How retrieval got there.** The chart is the earlier experiment, measured on the 18 answerable cases the golden set had then: provision-aware chunking, then an adaptive relevance floor.
+**What each part of the pipeline is worth.** Each row removes one feature and re-runs the whole eval on the same day, index and judge (`EVAL_ABLATION=<feature> pytest eval/`; retrieval columns from `python -m eval.retrieval_metrics --all`). The reranker matters most: without it, 5 hard gates fail and the context pads to 5 chunks. The relevance floor adds no hard-gate passes but keeps 57% of noise out of the context. BM25 and vector search each rescue cases the other misses. Method and caveats: [docs/evaluation.md](docs/evaluation.md#feature-ablation--what-each-part-is-worth).
 
-![Evaluation results](docs/diagrams/eval-results.png)
+![Feature ablation: what each part of the pipeline is worth](docs/diagrams/eval-ablation.png)
 
-Contextual Relevancy improved sharply, Contextual Precision is effectively solved, and Faithfulness improved in the mean. [docs/evaluation.md](docs/evaluation.md) explains what each metric measures, how it is computed, which changes worked, and which did not.
+**Every change measured, kept or rejected,** in the order it was made, including the ones that lost (query rewriting on every question, Docling, a first version of the program filter):
+
+![Every measured change, kept or rejected](docs/diagrams/eval-history.png)
+
+[docs/evaluation.md](docs/evaluation.md) explains what each metric measures, how it is computed, which changes worked, and which did not.
 
 **The judge is pinned to `temperature=0`.** DeepEval sends `inferenceConfig={**generation_kwargs}` and defaults that to `{}`, so left alone the grader samples at the model's default temperature and its own noise gets attributed to the code under test. Pinned, two consecutive runs scored **17 of 18 cases identically** (measured when the set had 18 answerable cases) — which is what makes the movements above readable as results rather than as sampling.
 
