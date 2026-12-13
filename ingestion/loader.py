@@ -137,21 +137,45 @@ def _split_inline_headings(lines: list[str]) -> list[tuple[str, bool]]:
     return out
 
 
+# "TO: All SBA Employees", "CONTROL NO.: 5000-872051" -- memo header fields.
+_MEMO_FIELD = re.compile(r"^[A-Z][A-Z .]*:\s")
+
+
 def _looks_like_heading(line: str) -> bool:
     """Heuristic heading test for PDFs, which carry no structural markup."""
     if not line or len(line) > 100:
+        return False
+    # A heading opens a line of its own. A lower-case start is the tail of a
+    # sentence that wrapped, such as "unguaranteed portions, will be:".
+    if not (line[0].isupper() or line[0].isdigit()):
+        return False
+    if _MEMO_FIELD.match(line):
         return False
     # "Upfront Fee for EWCP loans:" -- a trailing colon introduces a provision.
     if line.endswith(":"):
         return True
     # "Additional Upfront Fee for 7(a) Loan Increases" -- a short, mostly
     # capitalised line that is not a sentence.
-    if len(line) > 80 or line.endswith((".", ";", ",")):
+    # A comma means a clause cut off mid-sentence by the page width, such as
+    # "Except for Export Working Capital Program (EWCP) loans, Working Capital
+    # Program"; a title-style heading without a colon does not carry one.
+    if len(line) > 80 or line.endswith((".", ";", ",")) or "," in line:
         return False
     words = re.findall(r"[A-Za-z]+", line)
     if not words:
         return False
     return sum(word[0].isupper() for word in words) / len(words) >= 0.5
+
+
+def _pdf_heading_level(heading: str) -> int:
+    """A PDF has no heading levels to read, so infer the one that matters.
+
+    "For loans with a maturity of 12 months or less (Short-term loans):" is a
+    case of the heading above it, not a topic of its own. Kept as a peer, it
+    closed "SBA Guaranty Fee (Upfront Fee):" and the short-term fee chunk no
+    longer said which fee it was about. Every other heading is a peer.
+    """
+    return 2 if heading.startswith("For ") and heading.endswith(":") else 1
 
 
 def _load_pdf(path: Path) -> tuple[str, list[tuple[str, int]]]:
@@ -163,9 +187,10 @@ def _load_pdf(path: Path) -> tuple[str, list[tuple[str, int]]]:
         for page in reader.pages
     ]
     marked = _split_inline_headings(_strip_page_furniture(pages))
-    # A PDF has no heading levels to read, so every detected heading is a peer.
     headings = [
-        (line, 1) for line, may_be_heading in marked if may_be_heading and _looks_like_heading(line)
+        (line, _pdf_heading_level(line))
+        for line, may_be_heading in marked
+        if may_be_heading and _looks_like_heading(line)
     ]
     return "\n".join(line for line, _ in marked), headings
 
