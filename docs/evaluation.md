@@ -106,6 +106,43 @@ pytest eval/test_judge_cases.py       # judge cases only, ~15 seconds
 
 The table prints to the terminal afterwards. `EVAL_JUDGE_MODEL_ID` overrides the judge model if you want to trade cost against the occasional malformed verdict.
 
+## Correctness and Recall — added, and what the judge's reasons showed
+
+Faithfulness asks whether an answer is supported by what was retrieved, so a wrong page copied faithfully scores well. Two metrics now use the `reference_answer` every golden case already carries:
+
+- **Correctness** (DeepEval `GEval`) compares the answer with the reference by fixed steps: a contradicted figure or condition is penalised heavily, an omitted figure, threshold or exception is penalised, extra detail is allowed if it does not contradict, and wording does not matter.
+- **Contextual Recall** asks whether the retrieved text supports every sentence of the reference answer.
+
+The eval also keeps the judge's reason for every score (`EVAL_REPORT_JSON=<path>`), so a low score can be traced to a cause instead of guessed at.
+
+First run (45 cases, every hard gate passed):
+
+| Metric | Below 0.7 | Mean |
+| --- | --- | --- |
+| Correctness | 9 of 38 | 0.782 |
+| Contextual Recall | 0 of 38 | 1.000 |
+
+**Recall is at its ceiling.** The reference answers were written from the same passages the system retrieves, so it confirms retrieval finds the text an answer needs but cannot separate good retrieval from better. It stays as a regression check.
+
+**What the reasons showed for Faithfulness.** SOP and CFR answers score lowest on Faithfulness (means 0.68 and 0.63) while fee-notice answers score 1.00. For four of the lowest, the retrieved text was fetched again and searched for what the judge said was missing:
+
+| Case | Score | Judge said the context lacks | In the retrieved text? |
+| --- | --- | --- | --- |
+| `sop-01` | 0.33 | a definition of total project costs; lines of credit; "generating revenue" | All three, verbatim |
+| `cfr-01` | 0.43 | "clear line of fracture"; rebutting an aggregation | Both, verbatim |
+| `sop-09` | 0.50 | the ratios listed in the answer | Current Ratio, Debt/Tangible Net Worth, inventory/receivables/payables turnover, industry comparison, verbatim |
+| `mt-02` | 0.00 | that 0.25% is an *upfront* fee | No: the chunk carries the 0.25% line without its "Upfront Fee" heading |
+
+Three of the four are judge errors on long contexts (6,700–10,700 characters), the same failure recorded earlier when the judge dropped a verbatim clause. The fourth is real, and it is a chunking defect, not a generation one. So the low SOP and CFR Faithfulness is mostly the instrument, and the generator prompt should not be changed on its evidence.
+
+**What the reasons showed for Correctness.** The nine weak cases split three ways:
+
+- *The answer drops an exception or condition* (writer): `mt-03` omits "does not apply to MARC loans"; `notice-09` omits "owned and controlled by a veteran or spouse of a veteran" and the documentation requirement; `notice-10` narrows the 13–24 month band to the 18 months asked about.
+- *The answer states a condition wrongly* (writer): `sop-05` gives a broader life-insurance condition than the source (Faithfulness flagged it too); `notice-08` words the FY 2026 reference confusingly.
+- *The judge penalised correct extra detail* (rubric): `cfr-06`, `sop-03`, `sop-06`, `sop-07` add conditions that are in the sources, which the steps say to allow.
+
+Next, each as its own measured change: tell the generator to state every exception and condition the context attaches to a rule; tighten the Correctness steps so correct extra detail from the sources is not penalised; and fix the fee-notice chunking that loses the "Upfront Fee" heading.
+
 ## Feature ablation — what each part is worth
 
 Hybrid search and the reranker were in the first baseline, so the change-by-change history below never measured them. This does: start from the full pipeline and switch exactly one feature off, then re-run everything. All five runs used the same day, the same index and the same judge (Haiku 4.5 at temperature 0).

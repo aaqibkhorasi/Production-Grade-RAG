@@ -58,9 +58,15 @@ import time
 from pathlib import Path
 
 import pytest
-from deepeval.metrics import ContextualPrecisionMetric, ContextualRelevancyMetric, FaithfulnessMetric
+from deepeval.metrics import (
+    ContextualPrecisionMetric,
+    ContextualRecallMetric,
+    ContextualRelevancyMetric,
+    FaithfulnessMetric,
+    GEval,
+)
 from deepeval.models import AmazonBedrockModel
-from deepeval.test_case import LLMTestCase
+from deepeval.test_case import LLMTestCase, SingleTurnParams
 
 from eval.tiers import raw_tier
 from pipeline.observability import eval_run_name, record_eval_case, record_query, start_trace, sync_dataset
@@ -72,7 +78,22 @@ METRIC_SCORE_NAMES = {
     "Faithfulness": "faithfulness",
     "Contextual Precision": "contextual_precision",
     "Contextual Relevancy": "contextual_relevancy",
+    "Contextual Recall": "contextual_recall",
+    "Correctness": "correctness",
 }
+
+# Correctness compares the answer with the case's reference_answer. Faithfulness
+# only asks whether the answer is supported by what was retrieved, so a wrong
+# page copied faithfully scores well there; this asks whether it is right.
+# Written as fixed steps rather than a free-form criterion so the judge applies
+# the same test to every case.
+CORRECTNESS_STEPS = [
+    "Compare the facts in 'actual output' with the facts in 'expected output'.",
+    "Heavily penalize any figure, percentage, dollar amount, time period or condition in 'actual output' that contradicts 'expected output'.",
+    "Penalize omitting a figure, percentage, threshold, exception or condition that 'expected output' states.",
+    "Extra detail is acceptable if it does not contradict 'expected output'.",
+    "Judge meaning, not wording or order.",
+]
 
 GOLDEN_SET = json.loads(GOLDEN_SET_PATH.read_text())
 ANSWERABLE_CASES = [c for c in GOLDEN_SET if c["category"] == "answerable"]
@@ -105,16 +126,22 @@ def judge_model():
     )
 
 
-def _measure(metric, test_case) -> tuple[float | None, str | None]:
-    """Score one metric, retrying a judge that returned unusable output."""
+def _measure(metric, test_case) -> tuple[float | None, str | None, str | None]:
+    """Score one metric, retrying a judge that returned unusable output.
+    Returns (score, error, the judge's reason for its score)."""
     failure = None
     for _ in range(JUDGE_ATTEMPTS):
         try:
             metric.measure(test_case)
-            return metric.score, None
+            return metric.score, None, getattr(metric, "reason", None)
         except Exception as exc:
             failure = exc
-    return None, repr(failure)
+    return None, repr(failure), None
+
+
+def _metric_label(metric) -> str:
+    # GEval reports "Correctness [GEval]"; every other metric its plain name.
+    return metric.name if isinstance(metric, GEval) else metric.__name__
 
 
 def _tracked_metrics(judge_model):
@@ -122,6 +149,18 @@ def _tracked_metrics(judge_model):
         FaithfulnessMetric(threshold=QUALITY_THRESHOLD, model=judge_model, penalize_ambiguous_claims=True),
         ContextualPrecisionMetric(threshold=QUALITY_THRESHOLD, model=judge_model),
         ContextualRelevancyMetric(threshold=QUALITY_THRESHOLD, model=judge_model),
+        ContextualRecallMetric(threshold=QUALITY_THRESHOLD, model=judge_model),
+        GEval(
+            name="Correctness",
+            evaluation_steps=CORRECTNESS_STEPS,
+            evaluation_params=[
+                SingleTurnParams.INPUT,
+                SingleTurnParams.ACTUAL_OUTPUT,
+                SingleTurnParams.EXPECTED_OUTPUT,
+            ],
+            threshold=QUALITY_THRESHOLD,
+            model=judge_model,
+        ),
     ]
 
 
@@ -194,9 +233,10 @@ def test_answerable_case_is_grounded_and_cites_expected_source(case, judge_model
             # A judge that fails every attempt is recorded and skipped, exactly as a
             # low score would be. These are tracked signals; nothing here fails the
             # run, and a judge-tooling crash must not either.
-            score, error = _measure(metric, test_case)
-            metric_recorder.record(case["id"], metric.__name__, score, QUALITY_THRESHOLD, error=error)
-            scores[METRIC_SCORE_NAMES[metric.__name__]] = score
+            score, error, reason = _measure(metric, test_case)
+            label = _metric_label(metric)
+            metric_recorder.record(case["id"], label, score, QUALITY_THRESHOLD, error=error, reason=reason)
+            scores[METRIC_SCORE_NAMES[label]] = score
     finally:
         record_eval_case(case["id"], trace_id, run_name, scores)
 

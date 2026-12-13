@@ -322,7 +322,7 @@ pytest eval/        # golden set + judge cases — needs AWS credentials, ~14 mi
 - a `should_decline` question must produce `grounded=False`
 - the grounding judge must reject 6 fully sourced answers to the wrong question and accept 5 correct ones (`eval/test_judge_cases.py`, see [docs/evaluation.md](docs/evaluation.md#judge-cases-wrong-question-answers))
 
-**Tracked signals — these warn but do not block.** Three DeepEval metrics judged by Claude on Bedrock: Faithfulness, Contextual Precision, and Contextual Relevancy.
+**Tracked signals — these warn but do not block.** Five DeepEval metrics judged by Claude on Bedrock: Faithfulness, Contextual Precision, Contextual Relevancy, Contextual Recall, and Correctness (a GEval comparison with each case's reference answer, scored by fixed steps). Set `EVAL_REPORT_JSON=<path>` to save every score with the judge's reason for it.
 
 They are non-blocking on purpose. During development the judge was measurably the less reliable component: on one case it flagged a hallucination against a clause present *verbatim* in the retrieved context, and its claim-extraction step had silently dropped that clause. Gating a build on a judge that behaves that way converts every judge error into a false build failure. Tracking the scores keeps the signal — which is genuinely useful — without handing the merge decision to the least trustworthy part of the loop.
 
@@ -335,9 +335,12 @@ A `NonAdvice` metric was tried and removed: in a regulatory-explainer domain it 
 | Hard gates (grounded + cites the expected document) | 45 of 45 |
 | Faithfulness below threshold / mean | 15 of 38 / 0.766 |
 | Contextual Precision below threshold / mean | 1 of 37 / 0.980 |
-| Contextual Relevancy below threshold / mean | 16 of 38 / 0.680 |
+| Contextual Relevancy below threshold / mean | 16 of 38 / 0.679 |
+| Contextual Recall below threshold / mean | 0 of 38 / 1.000 |
+| Correctness below threshold / mean | 9 of 38 / 0.782 |
+| Pipeline latency p50 / p95 (graph only, no cache) | 3.6 s / 5.9 s |
 
-(Counts below 38 mean the judge errored on that metric for a case and it was skipped.) How the set grew from 25 cases, and what the program filter changed, are in [docs/evaluation.md](docs/evaluation.md#the-golden-set-grew-from-25-to-43-cases) and [below it](docs/evaluation.md#program-filter-wcp-vs-standard-7a--measured-adopted). Faithfulness is the weakest signal and also the least reliable judge; see below.
+(Counts below 38 mean the judge errored on that metric for a case and it was skipped.) How the set grew from 25 cases, and what the program filter changed, are in [docs/evaluation.md](docs/evaluation.md#the-golden-set-grew-from-25-to-43-cases) and [below it](docs/evaluation.md#program-filter-wcp-vs-standard-7a--measured-adopted). Faithfulness is the weakest signal and also the least reliable judge: checked against the retrieved text, three of the four lowest scores it gave were judge errors ([details](docs/evaluation.md#correctness-and-recall--added-and-what-the-judges-reasons-showed)).
 
 **What each part of the pipeline is worth.** Each row removes one feature and re-runs the whole eval on the same day, index and judge (`EVAL_ABLATION=<feature> pytest eval/`; retrieval columns from `python -m eval.retrieval_metrics --all`). The reranker matters most: without it, 5 hard gates fail and the context pads to 5 chunks. The relevance floor adds no hard-gate passes but keeps 57% of noise out of the context. BM25 and vector search each rescue cases the other misses. Method and caveats: [docs/evaluation.md](docs/evaluation.md#feature-ablation--what-each-part-is-worth).
 

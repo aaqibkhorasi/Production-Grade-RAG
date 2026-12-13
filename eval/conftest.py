@@ -6,6 +6,7 @@ written to the job summary so it renders on the run page; locally it prints to
 the terminal after the run.
 """
 
+import json
 import math
 import os
 import statistics
@@ -22,16 +23,33 @@ load_env()
 
 from eval.tiers import separation  # noqa: E402
 
-METRIC_COLUMNS = ("Faithfulness", "Contextual Precision", "Contextual Relevancy")
+METRIC_COLUMNS = ("Faithfulness", "Contextual Precision", "Contextual Relevancy", "Contextual Recall", "Correctness")
 
 
 class MetricRecorder:
     def __init__(self) -> None:
         self.rows: list[dict] = []
 
-    def record(self, case_id: str, metric: str, score: float | None, threshold: float, error: str | None = None, label: str | None = None) -> None:
+    def record(
+        self,
+        case_id: str,
+        metric: str,
+        score: float | None,
+        threshold: float,
+        error: str | None = None,
+        label: str | None = None,
+        reason: str | None = None,
+    ) -> None:
         self.rows.append(
-            {"case_id": case_id, "metric": metric, "score": score, "threshold": threshold, "error": error, "label": label}
+            {
+                "case_id": case_id,
+                "metric": metric,
+                "score": score,
+                "threshold": threshold,
+                "error": error,
+                "label": label,
+                "reason": reason,
+            }
         )
 
 
@@ -138,6 +156,12 @@ def pytest_sessionfinish(session, exitstatus) -> None:
     if recorder is None or not recorder.rows:
         return
     report = _render(recorder.rows)
+
+    # Every score with the judge's reason, for reading why a case scored low.
+    # The markdown report has no room for reasons; this file does.
+    json_path = os.getenv("EVAL_REPORT_JSON")
+    if json_path:
+        Path(json_path).write_text(json.dumps(recorder.rows, indent=1), encoding="utf-8")
 
     summary_path = os.getenv("GITHUB_STEP_SUMMARY")
     if summary_path:

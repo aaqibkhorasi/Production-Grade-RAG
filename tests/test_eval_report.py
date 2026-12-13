@@ -23,3 +23,37 @@ def test_report_names_the_ablation(monkeypatch):
     assert "Ablation: no_bm25" in _render([_row("sop-01", "Faithfulness", 0.9)])
     monkeypatch.delenv("EVAL_ABLATION")
     assert "Ablation: none (full pipeline)" in _render([_row("sop-01", "Faithfulness", 0.9)])
+
+
+def test_report_has_columns_for_recall_and_correctness():
+    rows = [
+        _row("sop-01", "Contextual Recall", 0.5),
+        _row("sop-01", "Correctness", 0.9),
+    ]
+    report = _render(rows)
+    assert "| Case | Faithfulness | Contextual Precision | Contextual Relevancy | Contextual Recall | Correctness |" in report
+    assert "| Contextual Recall | 1 of 1 | 0.500 |" in report
+    assert "| Correctness | 0 of 1 | 0.900 |" in report
+
+
+def test_session_finish_writes_scores_and_reasons_to_json(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    from eval.conftest import MetricRecorder, pytest_sessionfinish
+
+    recorder = MetricRecorder()
+    recorder.record("sop-05", "Faithfulness", 0.33, 0.7, reason="The claim about standby debt is not in the context.")
+    out = tmp_path / "report.json"
+    monkeypatch.setenv("EVAL_REPORT_JSON", str(out))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    session = SimpleNamespace(
+        metric_recorder=recorder,
+        config=SimpleNamespace(pluginmanager=SimpleNamespace(get_plugin=lambda name: None)),
+    )
+
+    pytest_sessionfinish(session, 0)
+
+    rows = json.loads(out.read_text())
+    assert rows[0]["case_id"] == "sop-05"
+    assert rows[0]["reason"] == "The claim about standby debt is not in the context."
