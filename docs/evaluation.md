@@ -23,7 +23,7 @@ The hard gates in CI are: an answerable case must be grounded **and** cite its e
 
 ## Faithfulness — did the answer invent anything?
 
-Takes the generated answer and the retrieved context. Three LLM passes:
+Takes the generated answer and the retrieved context. DeepEval's metric makes three LLM passes:
 
 1. **Extract truths from the context** — the facts inferable from the retrieved chunks.
 2. **Extract claims from the answer** — the answer decomposed into atomic assertions.
@@ -35,13 +35,15 @@ score = passing claims / total claims
 
 We set `penalize_ambiguous_claims=True`, so only `yes` passes. The default also passes `borderline`, which means an unsupported-but-not-contradicting claim would count as faithful. In a regulatory domain that is the failure worth catching: "the documents do not say this, but it sounds right" is precisely what a lender must not act on.
 
-**One detail matters more than the formula.** Claims are verified against the *extracted truths*, not the original chunks:
+**We skip pass 1.** In DeepEval, claims are verified against the *extracted truths*, not the original chunks:
 
 ```python
 retrieval_context="\n\n".join(self.truths)   # deepeval/metrics/faithfulness/faithfulness.py
 ```
 
-Step 1 is lossy and sampled. A false hallucination flag in this project traced to exactly that: the truths extraction dropped an exception clause present verbatim in the retrieved chunk, and the judge then marked an accurate claim unsupported. This is the main reason the metric is tracked rather than gated.
+Pass 1 is a summary, and a summary drops detail: the judge then marks a claim unsupported because its sentence was left out of the summary, not out of the context. [`eval/faithfulness.py`](../eval/faithfulness.py) makes the retrieved chunks themselves the truths, so every claim is checked against the text the generator was given. The verdict pass, the strict scoring and the judge model are DeepEval's, unchanged. Why, and what it changed: [Faithfulness was checking a summary](#faithfulness-was-checking-a-summary-of-the-context--fixed).
+
+The report also counts **answers with an unsupported claim**. One invented sentence among eight true ones still scores 0.88, above the threshold; the count is what shows it.
 
 ## Contextual Precision — are the best chunks ranked first?
 
@@ -100,8 +102,9 @@ A `NonAdvice` metric was tried and removed. It scored 0.0 on accurate restatemen
 ## Running it
 
 ```bash
-pytest eval/                          # golden set + judge cases: needs AWS credentials, ~14 minutes, real Bedrock spend
-pytest eval/test_judge_cases.py       # judge cases only, ~15 seconds
+pytest eval/                          # golden set + judge checks: needs AWS credentials, ~12 minutes, real Bedrock spend
+pytest eval/test_judge_cases.py       # grounding-judge cases only, ~15 seconds
+pytest eval/test_faithfulness_judge.py   # Faithfulness-judge checks only, ~35 seconds
 ```
 
 The table prints to the terminal afterwards. `EVAL_JUDGE_MODEL_ID` overrides the judge model if you want to trade cost against the occasional malformed verdict.
@@ -143,6 +146,67 @@ Three of the four are judge errors on long contexts (6,700–10,700 characters),
 
 Next, each as its own measured change: tell the generator to state every exception and condition the context attaches to a rule; tighten the Correctness steps so correct extra detail from the sources is not penalised; and fix the fee-notice chunking that loses the "Upfront Fee" heading.
 
+## Fee-notice headings nested — measured, adopted
+
+`mt-02` ("And for a short-term loan?") scored Faithfulness 0.00 on a correct answer: the chunk holding the 0.25% rule was headed only "For loans with a maturity of 12 months or less (Short-term loans):", so nothing in it said which fee the rate set. A PDF carries no heading levels, so the loader made every detected heading a peer, and that clause closed "SBA Guaranty Fee (Upfront Fee):" above it.
+
+The loader now nests a heading that starts "For" and ends with a colon under the heading above it, so the chunk is labelled `SBA Guaranty Fee (Upfront Fee): > For loans with a maturity of 12 months or less (Short-term loans):`. Three kinds of line stopped being taken for headings, because each replaced the real fee heading and broke the nesting: memo fields ("TO:", "SUBJECT:"), lines that start lower-case ("unguaranteed portions, will be:"), and colon-less lines cut at a comma ("Except for Export Working Capital Program (EWCP) loans, Working Capital Program"). The SOP and CFR chunk exactly as before.
+
+| | Before | After |
+| --- | --- | --- |
+| `mt-02` Faithfulness | 0.00 | 1.00 |
+| Hard gates | 45 of 45 | 45 of 45 |
+| Faithfulness below 0.7 / mean | 15 of 38 / 0.766 | 16 of 38 / 0.772 |
+| Contextual Precision below 0.7 / mean | 1 of 37 / 0.980 | 2 of 37 / 0.966 |
+| Contextual Relevancy below 0.7 / mean | 16 of 38 / 0.679 | 16 of 38 / 0.686 |
+
+A targeted fix: the one case moves, the totals stay within run-to-run noise.
+
+**One rule per chunk — tried, not adopted.** The same change also stopped small sections from being packed together across top-level headings, so each fee rule got its own chunk (12 chunks became 18). Fee-notice relevancy rose from 0.54 to 0.67 and the Relevancy count fell from 16 to 12 of 36, but two hard gates failed: `notice-04` and `mt-03`, both about the 0% manufacturer fee. With smaller chunks, the manufacturer rule scored 0.793 against an SOP chunk at 0.820 that mentions "Upfront Fee relief for manufacturers" without the rate; the cross-source cutoff keeps a second document only at 98% of the top score (0.804), so the answer was dropped and both cases declined. Without the packing change both pass again. Retrying it needs that cutoff relaxed and measured first.
+
+## Faithfulness was checking a summary of the context — fixed
+
+Faithfulness was the weakest tracked score: 15 to 17 of 38 answers below 0.7 across runs. The judge's reasons pointed at the long SOP and CFR contexts, so the 15 weakest answers were run again with every claim's verdict saved, and each of the 38 claims the judge rejected was checked by hand against the chunks the answer was written from:
+
+| What the check found | Claims |
+| --- | --- |
+| The claim is in the retrieved text, often verbatim; the judge was wrong | 30 |
+| Arguable: a narrow scope reading, or a caveat left out (completeness, which Correctness measures) | 6 |
+| Not supported | 2 |
+
+Some of the 30: `sop-13` was told the context allows nothing past 25 years, against *"must not exceed 25 years, unless a portion of the loan is used for construction or renovation"*; `cfr-01` was told "common investments" and "a clear line of fracture" are absent, and both are there word for word; `cfr-03` was told the context does not mention one concern "furnishing … contracts, financial or technical assistance" to another, which it does.
+
+**The cause is the method, not the model.** DeepEval's FaithfulnessMetric has the judge extract "truths" from the context first, then judges each claim against those truths, never against the chunks (`retrieval_context="\n\n".join(self.truths)`). The truths are a summary, so a claim whose sentence the summary dropped reads as unsupported. Three ways to fix it were measured on the same 15 answers, against the hand check:
+
+| Judge | Agrees with the hand check | Extra cost per CI run |
+| --- | --- | --- |
+| Haiku 4.5, strict, against the extracted truths (before) | 2 of 14 | – |
+| Sonnet 4.6, strict, against the extracted truths | 8 of 14 | about $0.50 |
+| Haiku 4.5, `borderline` counted as passing | 12 of 14 | $0 |
+| Haiku 4.5, strict, against the retrieved chunks | 14 of 15 at 1.0, every accepted claim matching the hand check | $0 |
+
+(`sop-05` is left out of the first three rows as arguable.) Sonnet made the same kind of mistake, including the `cfr-03` one, which is what pointed at the method. Counting `borderline` as passing raises the score but drops the strict rule this metric was set up with, and the one wrong answer in the set (`sop-10`) passed that way too.
+
+**Adopted:** [`eval/faithfulness.py`](../eval/faithfulness.py) makes the retrieved chunks themselves the truths. The verdict step, the strict scoring and the Haiku judge are DeepEval's, unchanged. Two additions keep it honest:
+
+- **Known-answer checks, which gate the build** ([`eval/test_faithfulness_judge.py`](../eval/test_faithfulness_judge.py)). Six of the hand-checked answers, stored with their chunks in `faithfulness_cases.json`, must come back with no unsupported claim; the same six with one false sentence appended ("Veteran-owned businesses pay no annual service fee on short-term loans", "Real estate loans may have a maturity of up to 30 years without any construction component") must each be flagged. The first catches a judge that rejects text the context contains; the second, a judge that has stopped checking. 12 of 12 passed on two separate runs.
+- **A count of answers with any unsupported claim.** One false sentence among eight true ones scores 0.88, above the threshold, so the report now counts such answers on their own line.
+
+Full run with the fix (45 cases, the same pipeline):
+
+| | Before (#34 on `main`) | After |
+| --- | --- | --- |
+| Hard gates | 45 of 45 | 45 of 45 |
+| Judge checks | 13 of 13 | 25 of 25 |
+| Faithfulness below 0.7 / mean | 16 of 38 / 0.776 | 0 of 38 / 0.990 |
+| Answers with an unsupported claim | – | 2 of 38 |
+| Contextual Precision below 0.7 / mean | 2 of 37 / 0.966 | 2 of 37 / 0.966 |
+| Contextual Relevancy below 0.7 / mean | 16 of 38 / 0.686 | 16 of 38 / 0.687 |
+| Contextual Recall below 0.7 / mean | 0 of 38 / 1.000 | 0 of 38 / 1.000 |
+| Correctness below 0.7 / mean | 9 of 38 / 0.784 | 8 of 38 / 0.789 |
+
+Only Faithfulness moves, as it should: the answers did not change, the measurement did. The two answers still flagged are real overstatements. `sop-04` says Form 1050 is required for every SBA loan, where the source exempts SBA Express, Export Express and 7(a) Small Loans; `sop-06` says accrued standby interest is "added to the standby debt", where the source says the principal. Both are the writer stating a rule more broadly than its source, the same pattern Correctness shows, and the next change targets it.
+
 ## Feature ablation — what each part is worth
 
 Hybrid search and the reranker were in the first baseline, so the change-by-change history below never measured them. This does: start from the full pipeline and switch exactly one feature off, then re-run everything. All five runs used the same day, the same index and the same judge (Haiku 4.5 at temperature 0).
@@ -168,7 +232,7 @@ Judge columns are means with the count below 0.7 in brackets, over the 32 cases 
 - **The relevance floor buys focus, not passes.** Hard gates and retrieval are unchanged, but the context grows 57% (2.4 → 3.7 chunks) and Relevancy falls from 0.689 to 0.598, Faithfulness from 0.789 to 0.746.
 - **BM25 and vector search each rescue different cases.** Without BM25 both manufacturer-exception questions fail (`notice-04`, `mt-03`): the rule names "manufacturers (NAICS sectors 31-33)", wording that keyword search matches directly. Without vector search a due-diligence question fails (`sop-09`) and the judge scores fall. Without BM25 the judge scores on the remaining cases are slightly higher, within the noise of one run.
 
-**Caveats.** One run per configuration, so differences of one or two cases are within noise. Retrieval metrics are document-level, because `expected_source_doc` is the only relevance label the golden set carries; they cannot tell the right section from a neighbouring one in the same document. Query rewriting is not applied in the retrieval-only pass, so `mt-03` counts as a retrieval miss there in every configuration except `no_reranker`; in the full eval the rewrite fixes it. Cost, read from CloudWatch for the full run: 451 Haiku calls, 416K input and 94K output tokens, about $1 including rerank.
+**Caveats.** One run per configuration, so differences of one or two cases are within noise. The Faithfulness column was measured before the judge was fixed to read the retrieved text rather than its own summary of it ([see below](#faithfulness-was-checking-a-summary-of-the-context--fixed)), so its differences between rows are smaller than that judge's error; read the hard gates, retrieval and Relevancy columns first. Retrieval metrics are document-level, because `expected_source_doc` is the only relevance label the golden set carries; they cannot tell the right section from a neighbouring one in the same document. Query rewriting is not applied in the retrieval-only pass, so `mt-03` counts as a retrieval miss there in every configuration except `no_reranker`; in the full eval the rewrite fixes it. Cost, read from CloudWatch for the full run: 451 Haiku calls, 416K input and 94K output tokens, about $1 including rerank.
 
 ## What the measurements showed
 

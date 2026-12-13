@@ -65,7 +65,7 @@ Most RAG demos stop at "embed some text, stuff it in a prompt." The interesting 
 
 **Traced, with PII masked first.** Every query is traced to Langfuse step by step, including timings, token counts and user feedback. Bedrock Guardrails masks personal data in those traces before they leave the app.
 
-**CI-gated evaluation.** A 45-case golden set (38 answerable, 7 that should be declined) and 13 grounding-judge cases run on every push. See [Evaluation](#evaluation) for what blocks a merge and what only gets tracked.
+**CI-gated evaluation.** A 45-case golden set (38 answerable, 7 that should be declined) plus 13 grounding-judge cases and 12 Faithfulness-judge checks, run on every push. See [Evaluation](#evaluation) for what blocks a merge and what only gets tracked.
 
 ## Architecture
 
@@ -96,7 +96,7 @@ question ─▶ [rewrite_query] ─▶ retrieve ─▶ grounding_gate ─▶ gen
 | UI | `web/` | React app (Vite) — a pure HTTP client, no pipeline logic; FastAPI serves its build at `/` |
 | Config | `config/` | Prompts in version-controlled YAML, provider settings |
 | Tests | `tests/` | Unit and contract tests, fully mocked (no network) |
-| Eval | `eval/` | DeepEval golden set suite and grounding-judge cases |
+| Eval | `eval/` | DeepEval golden set suite, grounding-judge cases and Faithfulness-judge checks |
 | Scripts | `scripts/` | Guardrail setup, feedback export, source check |
 | Infra | `infra/` | Guardrail definition, IAM policies for the app and CI |
 | CI | `.github/workflows/` | CI on every push and PR; weekly source watch |
@@ -307,7 +307,7 @@ npm --prefix web run test -- --run   # web UI unit tests (Vitest), once rather t
 ```
 
 ```bash
-pytest eval/        # golden set + judge cases — needs AWS credentials, ~14 minutes, real Bedrock spend
+pytest eval/        # golden set + judge checks — needs AWS credentials, ~12 minutes, real Bedrock spend
 ```
 
 `pyproject.toml` scopes the default `testpaths` to `tests/`, so a bare `pytest` never triggers billed calls by accident.
@@ -320,11 +320,12 @@ pytest eval/        # golden set + judge cases — needs AWS credentials, ~14 mi
 - an answerable question must produce `grounded=True`
 - it must cite the expected source document
 - a `should_decline` question must produce `grounded=False`
-- the grounding judge must reject 6 fully sourced answers to the wrong question and accept 5 correct ones (`eval/test_judge_cases.py`, see [docs/evaluation.md](docs/evaluation.md#judge-cases-wrong-question-answers))
+- the grounding judge must accept 5 correct answers and reject 8: 6 fully sourced answers to the wrong question and 2 that add a claim the notice never makes (`eval/test_judge_cases.py`, see [docs/evaluation.md](docs/evaluation.md#judge-cases-wrong-question-answers))
+- the Faithfulness judge must find no unsupported claim in 6 hand-checked answers, and must flag each of them once a false sentence is appended (`eval/test_faithfulness_judge.py`)
 
 **Tracked signals — these warn but do not block.** Five DeepEval metrics judged by Claude on Bedrock: Faithfulness, Contextual Precision, Contextual Relevancy, Contextual Recall, and Correctness (a GEval comparison with each case's reference answer, scored by fixed steps). Set `EVAL_REPORT_JSON=<path>` to save every score with the judge's reason for it.
 
-They are non-blocking on purpose. During development the judge was measurably the less reliable component: on one case it flagged a hallucination against a clause present *verbatim* in the retrieved context, and its claim-extraction step had silently dropped that clause. Gating a build on a judge that behaves that way converts every judge error into a false build failure. Tracking the scores keeps the signal — which is genuinely useful — without handing the merge decision to the least trustworthy part of the loop.
+They are non-blocking on purpose: an LLM judge is the least reliable part of the loop, so it informs the merge decision without making it. It also had a measurable defect. DeepEval's Faithfulness first has the judge summarise the context into "truths", then checks the answer against that summary rather than the retrieved text, so a claim whose sentence the summary dropped was marked unsupported. Hand-checking the 38 claims it rejected found 30 present in the retrieved text. Faithfulness is now checked against the chunks themselves ([`eval/faithfulness.py`](eval/faithfulness.py)), and the judge itself is tested with known answers: it must accept six hand-checked answers and catch one false sentence planted in each ([details](docs/evaluation.md#faithfulness-was-checking-a-summary-of-the-context--fixed)).
 
 A `NonAdvice` metric was tried and removed: in a regulatory-explainer domain it scored 0.0 on accurate restatements of SBA policy, which is exactly what the system is supposed to produce.
 
@@ -333,14 +334,16 @@ A `NonAdvice` metric was tried and removed: in a regulatory-explainer domain it 
 | | Result |
 | --- | --- |
 | Hard gates (grounded + cites the expected document) | 45 of 45 |
-| Faithfulness below threshold / mean | 15 of 38 / 0.766 |
-| Contextual Precision below threshold / mean | 1 of 37 / 0.980 |
-| Contextual Relevancy below threshold / mean | 16 of 38 / 0.679 |
+| Judge checks (grounding judge + Faithfulness judge) | 25 of 25 |
+| Faithfulness below threshold / mean | 0 of 38 / 0.990 |
+| Answers with an unsupported claim | 2 of 38 |
+| Contextual Precision below threshold / mean | 2 of 37 / 0.966 |
+| Contextual Relevancy below threshold / mean | 16 of 38 / 0.687 |
 | Contextual Recall below threshold / mean | 0 of 38 / 1.000 |
-| Correctness below threshold / mean | 9 of 38 / 0.782 |
-| Pipeline latency p50 / p95 (graph only, no cache) | 3.6 s / 5.9 s |
+| Correctness below threshold / mean | 8 of 38 / 0.789 |
+| Pipeline latency p50 / p95 (graph only, no cache) | 3.8 s / 5.9 s |
 
-(Counts below 38 mean the judge errored on that metric for a case and it was skipped.) How the set grew from 25 cases, and what the program filter changed, are in [docs/evaluation.md](docs/evaluation.md#the-golden-set-grew-from-25-to-43-cases) and [below it](docs/evaluation.md#program-filter-wcp-vs-standard-7a--measured-adopted). Faithfulness is the weakest signal and also the least reliable judge: checked against the retrieved text, three of the four lowest scores it gave were judge errors ([details](docs/evaluation.md#correctness-and-recall--added-and-what-the-judges-reasons-showed)).
+(Counts below 38 mean the judge errored on that metric for a case and it was skipped.) How the set grew from 25 cases, and what the program filter changed, are in [docs/evaluation.md](docs/evaluation.md#the-golden-set-grew-from-25-to-43-cases) and [below it](docs/evaluation.md#program-filter-wcp-vs-standard-7a--measured-adopted). Faithfulness was the weakest score until the judge was found to be checking a summary of the context rather than the context itself; checked against the retrieved text it went from 16 of 38 below threshold to 0, and the two answers it still flags each overstate a rule (`sop-04` calls Form 1050 universal where the source exempts Express and Small loans). Relevancy and Correctness are now the weakest: retrieved chunks carry text around the answer, and answers sometimes drop an exception the source attaches ([details](docs/evaluation.md#faithfulness-was-checking-a-summary-of-the-context--fixed)).
 
 **What each part of the pipeline is worth.** Each row removes one feature and re-runs the whole eval on the same day, index and judge (`EVAL_ABLATION=<feature> pytest eval/`; retrieval columns from `python -m eval.retrieval_metrics --all`). The reranker matters most: without it, 5 hard gates fail and the context pads to 5 chunks. The relevance floor adds no hard-gate passes but keeps 57% of noise out of the context. BM25 and vector search each rescue cases the other misses. Method and caveats: [docs/evaluation.md](docs/evaluation.md#feature-ablation--what-each-part-is-worth).
 
@@ -399,7 +402,7 @@ The app is built to run locally or behind a trusted network. These gaps need clo
 - **`RELEVANCE_RATIO` is tuned against the golden cases**, which is a small sample. It holds the citation gate on all of them, but a wider corpus could want a different value.
 - **A flat rerank curve defeats the relevance floor.** When every candidate scores within a few percent of the best, nothing is trimmed and the context stays padded. Two fee-notice cases sit below the Relevancy threshold for this reason.
 - **The grounding gate threshold is not empirically calibrated.** `0.2` is a conservative starting value chosen from observed rerank score distributions, not tuned against labelled data.
-- **PDF heading detection is heuristic.** A PDF carries no structural markup, so headings are inferred from line length, capitalisation, a trailing colon, and a `Heading: body` split for lines that wrap. The rules are fitted to this notice; a differently formatted one may need them revisited. Docling was measured as an alternative and lost (relevancy rose on some fee-notice cases but did not offset two new hard-gate failures and a worse notice-05); see [docs/evaluation.md](docs/evaluation.md#docling-for-the-fee-notice--measured-not-adopted).
+- **PDF heading detection is heuristic.** A PDF carries no structural markup, so headings are inferred from line length, capitalisation, a trailing colon, and a `Heading: body` split for lines that wrap. A clause such as "For loans with a maturity of 12 months or less:" is nested under the fee heading above it, so the chunk still names the fee it sets; memo fields and sentence fragments that wrap onto a heading-shaped line are not headings. The rules are fitted to this notice; a differently formatted one may need them revisited. Docling was measured as an alternative and lost (relevancy rose on some fee-notice cases but did not offset two new hard-gate failures and a worse notice-05); see [docs/evaluation.md](docs/evaluation.md#docling-for-the-fee-notice--measured-not-adopted).
 - **Follow-up questions retrieve less well than standalone ones.** Retrieval folds the user's last two questions into the search for a follow-up such as "Is there an exception for manufacturers?", but the folded text can still score below the grounding gate. Query rewriting (`REWRITE_MODE=on_weak`, the default) fixes golden case `mt-03`, which `off` declined. Under `on_weak`, `mt-03` still scores low on Precision (0.33) and Relevancy (0.50), `mt-02` remains weak (Faithfulness 0.00, Relevancy 0.42), and `mt-01` scores well; see [docs/evaluation.md](docs/evaluation.md#query-rewriting--measured-on_weak-adopted).
 - **The reranker cannot tell neighbouring loan programs apart; a heading rule covers it.** Asked about a short-term 7(a) loan, Cohere ranked "Upfront Fee for 7(a) WCP Loans" above the rule that answers the question. Retrieval now drops a chunk whose own section heading names a program (WCP, EWCP, MARC, CAPLines, SBA Express, Export Express, International Trade, 7(a) Small, Community Advantage) that the question and its earlier turns never mention ([pipeline/programs.py](pipeline/programs.py)). It relies on headings: a program-specific rule under a plain heading is not caught, and a question that refers to a program without naming it keeps the full ranking only when nothing else clears the gate. See [docs/evaluation.md](docs/evaluation.md#program-filter-wcp-vs-standard-7a--measured-adopted).
 - **The golden set is too small to resolve small changes.** 45 cases judged by a sampled LLM still cannot distinguish a two- or three-case difference from noise, which is the honest limit on every measurement in this repo. More cases would buy more than more tuning.

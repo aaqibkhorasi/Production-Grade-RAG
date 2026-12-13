@@ -57,3 +57,19 @@ def test_session_finish_writes_scores_and_reasons_to_json(tmp_path, monkeypatch)
     rows = json.loads(out.read_text())
     assert rows[0]["case_id"] == "sop-05"
     assert rows[0]["reason"] == "The claim about standby debt is not in the context."
+
+
+def test_report_counts_answers_with_an_unsupported_claim():
+    # One invented sentence among eight true ones still scores 0.88, above the
+    # threshold, so the count is what makes it visible.
+    rows = [
+        _row("cfr-01", "Faithfulness", 0.88),
+        _row("cfr-01", "Unsupported claims", 1, 0),
+        _row("sop-01", "Faithfulness", 1.0),
+        _row("sop-01", "Unsupported claims", 0, 0),
+    ]
+
+    report = _render(rows)
+
+    assert "Answers with an unsupported claim: 1 of 2 (cfr-01)" in report
+    assert "| Unsupported claims |" not in report  # a summary line, not a column

@@ -21,6 +21,8 @@ from config.env import load_env
 # (tests/) never loads this file.
 load_env()
 
+from deepeval.models import AmazonBedrockModel  # noqa: E402
+
 from eval.tiers import separation  # noqa: E402
 
 METRIC_COLUMNS = ("Faithfulness", "Contextual Precision", "Contextual Relevancy", "Contextual Recall", "Correctness")
@@ -92,7 +94,7 @@ def _cell(row: dict | None) -> str:
 def _render(rows: list[dict]) -> str:
     by_case: dict[str, dict[str, dict]] = {}
     for row in rows:
-        if row["metric"] == "Latency":
+        if row["metric"] in ("Latency", "Unsupported claims"):
             continue  # summarised below, not a per-case column
         by_case.setdefault(row["case_id"], {})[row["metric"]] = row
 
@@ -123,6 +125,17 @@ def _render(rows: list[dict]) -> str:
         threshold = next(r["threshold"] for r in rows if r["metric"] == metric)
         below = sum(1 for s in scores if s < threshold)
         lines.append(f"| {metric} | {below} of {len(scores)} | {statistics.mean(scores):.3f} |")
+
+    # One invented sentence in a long answer barely moves the Faithfulness
+    # ratio, so count the answers that contain one at all.
+    unsupported = [r for r in rows if r["metric"] == "Unsupported claims" and r["score"] is not None]
+    if unsupported:
+        flagged = sorted(r["case_id"] for r in unsupported if r["score"] > 0)
+        lines += [
+            "",
+            f"Answers with an unsupported claim: {len(flagged)} of {len(unsupported)}"
+            + (f" ({', '.join(flagged)})" if flagged else ""),
+        ]
 
     latencies = sorted(r["score"] for r in rows if r["metric"] == "Latency" and r["score"] is not None)
     if latencies:
@@ -172,3 +185,22 @@ def pytest_sessionfinish(session, exitstatus) -> None:
     if reporter is not None:
         reporter.write_line("")
         reporter.write_line(report)
+
+
+@pytest.fixture(scope="session")
+def judge_model():
+    return AmazonBedrockModel(
+        model=(
+            os.getenv("EVAL_JUDGE_MODEL_ID")
+            or os.getenv("CHAT_MODEL_ID")
+            or "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+        ),
+        region=os.getenv("AWS_REGION") or "us-east-1",
+        # DeepEval sends inferenceConfig={**generation_kwargs} and defaults that
+        # to {}, so with nothing passed Bedrock applies the model's own default
+        # temperature of 1.0 and every verdict is a fresh sample. The pipeline
+        # being measured runs at temperature 0; the judge measuring it should
+        # too, or its sampling noise is attributed to the code under test.
+        generation_kwargs={"temperature": 0},
+    )
+
