@@ -32,7 +32,7 @@
 </style></head><body>
 <div class="prompt">$ pytest eval/ <span># 45 golden cases · 25 judge checks · Claude Haiku 4.5 as judge</span></div>
 <h1>Every change I measured, kept or rejected</h1>
-<div class="sub">Q&amp;A over U.S. SBA lending rules. Every row is a measured eval run, kept or rejected by a rule set before the run.<br>
+<div class="sub">Q&amp;A over U.S. SBA lending rules. Every row is a measured eval run. Most were kept or rejected by a rule set before the run; rows 11, 12, 15 and 16 were judged against the hard gates and the measurement.<br>
 Cells show <b style="color:var(--fg)">cases below the 0.7 threshold</b> (lower is better) with the <b style="color:var(--fg)">mean</b> underneath (higher is better). <span class="g">green</span> = better, <span class="r">red</span> = worse.</div>
 
 <table>
@@ -74,7 +74,7 @@ Cells show <b style="color:var(--fg)">cases below the 0.7 threshold</b> (lower i
 
 <tr class="sec"><td colspan="7">▸ THE INSTRUMENT ITSELF</td></tr>
 <tr><td class="n">13</td><td class="c"><b>Pin the LLM judge to temperature 0</b><small>DeepEval sent no temperature by default</small></td>
- <td class="m" colspan="3"><span class="g"><b>17 of 18</b></span> cases scored identically on two back-to-back runs</td><td class="m d">—</td><td><span class="v kept">KEPT</span><span class="why">made rows 05–10 readable</span></td></tr>
+ <td class="m" colspan="3"><span class="g"><b>17 of 18</b></span> cases scored identically on two back-to-back runs</td><td class="m d">—</td><td><span class="v kept">KEPT</span><span class="why">made every row from 05 on readable</span></td></tr>
 <tr><td class="n">14</td><td class="c"><b>Exact-match judge verdict</b><small>"Grounded? No…" used to pass</small></td>
  <td class="m" colspan="3"><span class="g"><b>13 / 13</b></span> judge cases incl. 2 new unsupported-claim traps</td><td class="m g">45 / 45</td><td><span class="v kept">FIXED</span><span class="why">found by a reader</span></td></tr>
 <tr><td class="n">15</td><td class="c"><b>Track Correctness and Recall</b><small>compare with the reference answer; keep the judge's reasons</small></td>

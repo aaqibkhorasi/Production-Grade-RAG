@@ -166,7 +166,7 @@ A targeted fix: the one case moves, the totals stay within run-to-run noise.
 
 ## Faithfulness was checking a summary of the context — fixed
 
-Faithfulness was the weakest tracked score: 15 to 17 of 38 answers below 0.7 across runs. The judge's reasons pointed at the long SOP and CFR contexts, so the 15 weakest answers were run again with every claim's verdict saved, and each of the 38 claims the judge rejected was checked by hand against the chunks the answer was written from:
+Faithfulness was the weakest tracked score: 15 to 17 of 38 answers below 0.7 across runs. The judge's reasons pointed at the long SOP and CFR contexts, so the 15 weakest answers were run again with every claim's verdict saved, and each of the 38 claims the judge rejected was checked against the chunks the answer was written from: the claim's key phrases were searched for in all 38, and the surrounding sentences were read in full for 17 of them. The check was done with Claude Code in this repo, not by a separate reviewer:
 
 | What the check found | Claims |
 | --- | --- |
@@ -176,20 +176,20 @@ Faithfulness was the weakest tracked score: 15 to 17 of 38 answers below 0.7 acr
 
 Some of the 30: `sop-13` was told the context allows nothing past 25 years, against *"must not exceed 25 years, unless a portion of the loan is used for construction or renovation"*; `cfr-01` was told "common investments" and "a clear line of fracture" are absent, and both are there word for word; `cfr-03` was told the context does not mention one concern "furnishing … contracts, financial or technical assistance" to another, which it does.
 
-**The cause is the method, not the model.** DeepEval's FaithfulnessMetric has the judge extract "truths" from the context first, then judges each claim against those truths, never against the chunks (`retrieval_context="\n\n".join(self.truths)`). The truths are a summary, so a claim whose sentence the summary dropped reads as unsupported. Three ways to fix it were measured on the same 15 answers, against the hand check:
+**The cause is the method, not the model.** DeepEval's FaithfulnessMetric has the judge extract "truths" from the context first, then judges each claim against those truths, never against the chunks (`retrieval_context="\n\n".join(self.truths)`). The truths are a summary, so a claim whose sentence the summary dropped reads as unsupported. Three ways to fix it were measured on the same 15 answers, against that text check:
 
-| Judge | Agrees with the hand check | Extra cost per CI run |
+| Judge | Agrees with the text check | Extra cost per CI run |
 | --- | --- | --- |
 | Haiku 4.5, strict, against the extracted truths (before) | 2 of 14 | – |
 | Sonnet 4.6, strict, against the extracted truths | 8 of 14 | about $0.50 |
 | Haiku 4.5, `borderline` counted as passing | 12 of 14 | $0 |
-| Haiku 4.5, strict, against the retrieved chunks | 14 of 15 at 1.0, every accepted claim matching the hand check | $0 |
+| Haiku 4.5, strict, against the retrieved chunks | 14 of 15 at 1.0, every accepted claim matching the text check | $0 |
 
 (`sop-05` is left out of the first three rows as arguable.) Sonnet made the same kind of mistake, including the `cfr-03` one, which is what pointed at the method. Counting `borderline` as passing raises the score but drops the strict rule this metric was set up with, and the one wrong answer in the set (`sop-10`) passed that way too.
 
 **Adopted:** [`eval/faithfulness.py`](../eval/faithfulness.py) makes the retrieved chunks themselves the truths. The verdict step, the strict scoring and the Haiku judge are DeepEval's, unchanged. Two additions keep it honest:
 
-- **Known-answer checks, which gate the build** ([`eval/test_faithfulness_judge.py`](../eval/test_faithfulness_judge.py)). Six of the hand-checked answers, stored with their chunks in `faithfulness_cases.json`, must come back with no unsupported claim; the same six with one false sentence appended ("Veteran-owned businesses pay no annual service fee on short-term loans", "Real estate loans may have a maturity of up to 30 years without any construction component") must each be flagged. The first catches a judge that rejects text the context contains; the second, a judge that has stopped checking. 12 of 12 passed on two separate runs. A first version also used `sop-05`, one of the arguable answers above (it says "SBA loans" where the source speaks of 7(a) and 504 loans); the judge accepted it locally and rejected it in CI, so it was replaced with `cfr-03`, whose claims are in its chunks verbatim. Only answers checked as clearly supported belong in these checks.
+- **Known-answer checks, which gate the build** ([`eval/test_faithfulness_judge.py`](../eval/test_faithfulness_judge.py)). Six of the answers whose claims were all confirmed in the retrieved text, stored with their chunks in `faithfulness_cases.json`, must come back with no unsupported claim; the same six with one false sentence appended ("Veteran-owned businesses pay no annual service fee on short-term loans", "Real estate loans may have a maturity of up to 30 years without any construction component") must each be flagged. The first catches a judge that rejects text the context contains; the second, a judge that has stopped checking. 12 of 12 passed on two separate runs. A first version also used `sop-05`, one of the arguable answers above (it says "SBA loans" where the source speaks of 7(a) and 504 loans); the judge accepted it locally and rejected it in CI, so it was replaced with `cfr-03`, whose claims are in its chunks verbatim. Only answers checked as clearly supported belong in these checks.
 - **A count of answers with any unsupported claim.** One false sentence among eight true ones scores 0.88, above the threshold, so the report now counts such answers on their own line.
 
 Full run with the fix (45 cases, the same pipeline):
@@ -205,7 +205,7 @@ Full run with the fix (45 cases, the same pipeline):
 | Contextual Recall below 0.7 / mean | 0 of 38 / 1.000 | 0 of 38 / 1.000 |
 | Correctness below 0.7 / mean | 9 of 38 / 0.784 | 8 of 38 / 0.789 |
 
-The PR's CI run gave 1 of 38 below 0.7 (mean 0.979) and 3 answers with an unsupported claim (`cfr-05`, `sop-04`, `sop-05`), the judge's usual run-to-run spread. Only Faithfulness moves, as it should: the answers did not change, the measurement did. The two answers still flagged are real overstatements. `sop-04` says Form 1050 is required for every SBA loan, where the source exempts SBA Express, Export Express and 7(a) Small Loans; `sop-06` says accrued standby interest is "added to the standby debt", where the source says the principal. Both are the writer stating a rule more broadly than its source, the same pattern Correctness shows, and the next change targets it.
+The table's After column is a local run with DeepEval 4.2.5. The PR's CI run, with DeepEval 4.3.7, gave 1 of 38 below 0.7 (mean 0.979) and flagged 3 answers (`cfr-05`, `sop-04`, `sop-05`) where the local run flagged 2 (`sop-04`, `sop-06`); the difference comes from the DeepEval version change and the judge's run-to-run spread, and the two cannot be separated from these runs. DeepEval is now pinned to 4.3.7. Only Faithfulness moves, as it should: the answers did not change, the measurement did. The answers flagged in both runs are real overstatements. In the local run, `sop-04` says Form 1050 is required for every SBA loan, where the source exempts SBA Express, Export Express and 7(a) Small Loans; `sop-06` says accrued standby interest is "added to the standby debt", where the source says the principal. Both are the writer stating a rule more broadly than its source, the same pattern Correctness shows, and the next change targets it.
 
 ## Feature ablation — what each part is worth
 
@@ -254,7 +254,7 @@ Three retrieval changes were made and measured against the golden set. Recording
 
 **Cross-source filtering** stops a fee question returning SOP sections alongside the fee notice. It never costs the expected source document and cuts average context from 3.6 chunks to 3.2.
 
-Re-measured as a direct A/B once the judge was deterministic, which is the only comparison in this repo made with a stable instrument:
+Re-measured as a direct A/B once the judge was deterministic; it was the first comparison in this repo made with the judge at temperature 0, and every measurement after it uses the same setting:
 
 | | Filter on | Filter off |
 | --- | --- | --- |
