@@ -53,7 +53,6 @@ the default `pytest` run (see pyproject.toml's testpaths). Run explicitly:
 """
 
 import json
-import os
 import time
 from pathlib import Path
 
@@ -65,9 +64,9 @@ from deepeval.metrics import (
     FaithfulnessMetric,
     GEval,
 )
-from deepeval.models import AmazonBedrockModel
 from deepeval.test_case import LLMTestCase, SingleTurnParams
 
+from eval.faithfulness import source_faithfulness, unsupported_claims
 from eval.tiers import raw_tier
 from pipeline.observability import eval_run_name, record_eval_case, record_query, start_trace, sync_dataset
 from pipeline.runner import QueryRun, execute, new_trace_id
@@ -107,23 +106,8 @@ DECLINE_CASES = [c for c in GOLDEN_SET if c["category"] == "should_decline"]
 # to trade eval cost for fewer retries.
 JUDGE_ATTEMPTS = 2
 
-
-@pytest.fixture(scope="module")
-def judge_model():
-    return AmazonBedrockModel(
-        model=(
-            os.getenv("EVAL_JUDGE_MODEL_ID")
-            or os.getenv("CHAT_MODEL_ID")
-            or "us.anthropic.claude-haiku-4-5-20251001-v1:0"
-        ),
-        region=os.getenv("AWS_REGION") or "us-east-1",
-        # DeepEval sends inferenceConfig={**generation_kwargs} and defaults that
-        # to {}, so with nothing passed Bedrock applies the model's own default
-        # temperature of 1.0 and every verdict is a fresh sample. The pipeline
-        # being measured runs at temperature 0; the judge measuring it should
-        # too, or its sampling noise is attributed to the code under test.
-        generation_kwargs={"temperature": 0},
-    )
+# The judge model fixture lives in eval/conftest.py, shared with
+# test_faithfulness_judge.py so both run the same judge settings.
 
 
 def _measure(metric, test_case) -> tuple[float | None, str | None, str | None]:
@@ -146,7 +130,7 @@ def _metric_label(metric) -> str:
 
 def _tracked_metrics(judge_model):
     return [
-        FaithfulnessMetric(threshold=QUALITY_THRESHOLD, model=judge_model, penalize_ambiguous_claims=True),
+        source_faithfulness(QUALITY_THRESHOLD, judge_model),
         ContextualPrecisionMetric(threshold=QUALITY_THRESHOLD, model=judge_model),
         ContextualRelevancyMetric(threshold=QUALITY_THRESHOLD, model=judge_model),
         ContextualRecallMetric(threshold=QUALITY_THRESHOLD, model=judge_model),
@@ -237,6 +221,8 @@ def test_answerable_case_is_grounded_and_cites_expected_source(case, judge_model
             label = _metric_label(metric)
             metric_recorder.record(case["id"], label, score, QUALITY_THRESHOLD, error=error, reason=reason)
             scores[METRIC_SCORE_NAMES[label]] = score
+            if isinstance(metric, FaithfulnessMetric) and score is not None:
+                metric_recorder.record(case["id"], "Unsupported claims", unsupported_claims(metric), 0)
     finally:
         record_eval_case(case["id"], trace_id, run_name, scores)
 

@@ -67,7 +67,7 @@ Each row removes <b>one</b> feature from the full pipeline. <span class="g">gree
 <div class="foot">
  <div><b>Hard gates</b> fail the build: answerable → grounded and cites the expected document; off-topic → declined. All 7 off-topic questions were declined in every run.</div>
  <div><b>Retrieval columns</b> are retrieval-only and document-level, on the 38 answerable questions. MRR = 1 / rank of the first chunk from the right document. Query rewriting is not applied there.</div>
- <div><b>Judge columns</b> are means over the 32 cases every run answered, so a run that fails a hard case is not flattered by skipping it. One run per row: 1–2 cases is within noise.</div>
+ <div><b>Judge columns</b> are means over the 32 cases every run answered, so a run that fails a hard case is not flattered by skipping it. One run per row: 1–2 cases is within noise. Faithfulness here predates the judge fix (it read its own summary of the context), so read it last.</div>
  <div><b>Cost of the reranker:</b> ~0.5 s per question (retrieval p50 0.94 s vs 0.40 s without it). <b>Cost of this table:</b> ~$1 of Bedrock per full eval run, 5 runs.</div>
 </div>
 <div class="repo"><div>LangGraph · FastAPI · React · Chroma · AWS Bedrock (Claude Haiku 4.5, Titan v2, Cohere Rerank 3.5) · DeepEval</div><span>github.com/aaqibkhorasi/Production-Grade-RAG</span></div>

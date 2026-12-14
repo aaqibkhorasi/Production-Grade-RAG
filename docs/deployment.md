@@ -9,7 +9,7 @@ Two policy files, with placeholders:
 | File | For | Grants |
 | --- | --- | --- |
 | [`infra/iam/runtime-policy.json`](../infra/iam/runtime-policy.json) | The running app (and local development) | Haiku through the `us.` inference profile, Titan embeddings, Cohere rerank, `ApplyGuardrail` on the PII guardrail |
-| [`infra/iam/ci-eval-policy.json`](../infra/iam/ci-eval-policy.json) | The CI `eval` job | The same, without `ApplyGuardrail` (CI runs with `PII_MASKING=off`). The DeepEval judge and `eval/test_judge_cases.py` use the same Haiku profile. |
+| [`infra/iam/ci-eval-policy.json`](../infra/iam/ci-eval-policy.json) | The CI `eval` job | The same, without `ApplyGuardrail` (CI runs with `PII_MASKING=off`). The DeepEval judge, `eval/test_judge_cases.py` and `eval/test_faithfulness_judge.py` use the same Haiku profile. |
 
 Placeholders: `<ACCOUNT>` is the AWS account id and `<PII_GUARDRAIL_ID>` is the id printed by `scripts/create_guardrail.py`. The Haiku `us.` inference profile can route to us-east-1, us-east-2 and us-west-2, so the foundation-model ARN is listed for each of those regions. Model ids come from `config/settings.py` and `pipeline/rerank.py`; if you override `CHAT_MODEL_ID` or `EMBEDDING_MODEL_ID`, change the ARNs to match. Adjust the region in the ARNs if you do not run in us-east-1.
 

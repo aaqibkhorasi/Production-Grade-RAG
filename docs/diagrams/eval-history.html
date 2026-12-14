@@ -30,7 +30,7 @@
   .repo{margin-top:18px;color:var(--dim);font-size:12.5px;display:flex;justify-content:space-between}
   .repo span{color:var(--blue)}
 </style></head><body>
-<div class="prompt">$ pytest eval/ <span># 45 golden cases · 13 judge cases · Claude Haiku 4.5 as judge</span></div>
+<div class="prompt">$ pytest eval/ <span># 45 golden cases · 25 judge checks · Claude Haiku 4.5 as judge</span></div>
 <h1>Every change I measured, kept or rejected</h1>
 <div class="sub">Q&amp;A over U.S. SBA lending rules. Every row is a measured eval run, kept or rejected by a rule set before the run.<br>
 Cells show <b style="color:var(--fg)">cases below the 0.7 threshold</b> (lower is better) with the <b style="color:var(--fg)">mean</b> underneath (higher is better). <span class="g">green</span> = better, <span class="r">red</span> = worse.</div>
@@ -66,17 +66,28 @@ Cells show <b style="color:var(--fg)">cases below the 0.7 threshold</b> (lower i
 <tr><td class="n">10</td><td class="c"><b>Program filter: whole heading path</b><small>first version</small></td>
  <td class="m"><span class="d">16 → 16</span><small class="g">0.746</small></td><td class="m g">3 → 1<small>0.979</small></td><td class="m r">13 → 15<small>0.684</small></td><td class="m d">—</td><td><span class="v rej">REJECTED</span><span class="why">dropped shared rules</span></td></tr>
 
+<tr class="sec"><td colspan="7">▸ FEE-NOTICE CHUNKING · 45 cases</td></tr>
+<tr><td class="n">11</td><td class="c"><b>Nest "For …:" clauses under their fee</b><small>short-term rule keeps "Upfront Fee" in its chunk</small></td>
+ <td class="m d">15 → 16<small>0.766 → 0.772</small></td><td class="m d">1 → 2<small>0.980 → 0.966</small></td><td class="m d">16 → 16<small>0.679 → 0.686</small></td><td class="m g">45 / 45</td><td><span class="v kept">KEPT</span><span class="why">mt-02 faithfulness 0.00 → 1.00</span></td></tr>
+<tr><td class="n">12</td><td class="c"><b>One rule per chunk</b><small>stop packing small sections together</small></td>
+ <td class="m d">15 → 15<small>0.766 → 0.762</small></td><td class="m d">1 → 1<small>0.980 → 0.974</small></td><td class="m g">16 → 12<small>0.679 → 0.729</small></td><td class="m r"><b>45 → 43</b></td><td><span class="v rej">REJECTED</span><span class="why">lost the manufacturer 0% answer</span></td></tr>
+
 <tr class="sec"><td colspan="7">▸ THE INSTRUMENT ITSELF</td></tr>
-<tr><td class="n">11</td><td class="c"><b>Pin the LLM judge to temperature 0</b><small>DeepEval sent no temperature by default</small></td>
+<tr><td class="n">13</td><td class="c"><b>Pin the LLM judge to temperature 0</b><small>DeepEval sent no temperature by default</small></td>
  <td class="m" colspan="3"><span class="g"><b>17 of 18</b></span> cases scored identically on two back-to-back runs</td><td class="m d">—</td><td><span class="v kept">KEPT</span><span class="why">made rows 05–10 readable</span></td></tr>
-<tr><td class="n">12</td><td class="c"><b>Exact-match judge verdict</b><small>"Grounded? No…" used to pass</small></td>
+<tr><td class="n">14</td><td class="c"><b>Exact-match judge verdict</b><small>"Grounded? No…" used to pass</small></td>
  <td class="m" colspan="3"><span class="g"><b>13 / 13</b></span> judge cases incl. 2 new unsupported-claim traps</td><td class="m g">45 / 45</td><td><span class="v kept">FIXED</span><span class="why">found by a reader</span></td></tr>
+<tr><td class="n">15</td><td class="c"><b>Track Correctness and Recall</b><small>compare with the reference answer; keep the judge's reasons</small></td>
+ <td class="m" colspan="3">Correctness <b>9 of 38</b> · 0.782 &nbsp; Recall <b>0 of 38</b> · 1.000 (at its ceiling)</td><td class="m g">45 / 45</td><td><span class="v kept">KEPT</span><span class="why">right, not just sourced</span></td></tr>
+<tr><td class="n">16</td><td class="c"><b>Faithfulness reads the chunks</b><small>not the judge's own summary of them</small></td>
+ <td class="m g"><b>16 → 0</b><small>0.776 → 0.990</small></td><td class="m d">2 → 2<small>0.966</small></td><td class="m d">16 → 16<small>0.687</small></td><td class="m g">45 / 45</td><td><span class="v kept">FIXED</span><span class="why">30 of 38 rejections were judge errors</span></td></tr>
 </table>
 
 <div class="foot">
  <div><b>Hard gates</b> fail the build: answerable → grounded and cites the right document; off-topic → declined. Judge metrics (DeepEval) are tracked, not gating.</div>
  <div><b>Hybrid search and the reranker</b> were in the baseline, so they are measured separately: see the ablation table (remove one feature, re-run).</div>
  <div><b>Noise:</b> with 18–45 cases, a 1–2 case change is within noise. Means are steadier than counts. Each row is one run.</div>
+ <div><b>Faithfulness</b> in rows 01–15 was judged against the judge's own summary of the context; row 16 fixed that. Compare those rows with each other, not with row 16.</div>
  <div><b>*</b> Docling's counts exclude the cases it declined, so they are not comparable; its means match the baseline once those cases are removed.</div>
 </div>
 <div class="repo"><div>LangGraph · FastAPI · React · Chroma · AWS Bedrock (Claude Haiku 4.5, Titan v2, Cohere Rerank 3.5)</div><span>github.com/aaqibkhorasi/Production-Grade-RAG</span></div>
