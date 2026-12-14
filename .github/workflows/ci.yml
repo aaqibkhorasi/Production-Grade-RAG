@@ -16,6 +16,44 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Decides whether this change needs the Bedrock eval. A change that touches
+  # only docs/ or top-level Markdown files cannot change an answer, so the
+  # billed eval is skipped for it. Anything else, or any doubt about what
+  # changed (a new branch, a manual run, this job failing), runs the eval.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      eval: ${{ steps.diff.outputs.eval }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: diff
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request) base="$PR_BASE" ;;
+            push) base="$PUSH_BEFORE" ;;
+            *) base="" ;;
+          esac
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "No usable base commit; running the eval."
+            echo "eval=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$base" HEAD)
+          echo "Changed files:"; echo "$changed"
+          if [ -n "$changed" ] && ! echo "$changed" | grep -qvE '^(docs/|[^/]+\.md$)'; then
+            echo "Only docs changed; skipping the eval."
+            echo "eval=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "eval=true" >> "$GITHUB_OUTPUT"
+          fi
+
   unit-tests:
     runs-on: ubuntu-latest
     steps:
@@ -28,11 +66,17 @@ jobs:
 
   eval:
     runs-on: ubuntu-latest
-    needs: unit-tests
-    # Dependabot PRs get no Actions secrets, so the eval would fail for want of
-    # AWS credentials. Skip it there (a skipped required job counts as passed);
-    # the push to main after merging runs the full eval with the CI key.
-    if: github.actor != 'dependabot[bot]'
+    needs: [unit-tests, changes]
+    # Skipped (a skipped required job counts as passed) in two cases:
+    # - Dependabot PRs get no Actions secrets, so the eval would fail for want
+    #   of AWS credentials; the push to main after merging runs it with the CI key.
+    # - Docs-only changes (see the changes job). The check is "!= 'false'", not
+    #   "== 'true'", so if the changes job fails the eval still runs.
+    if: >-
+      !cancelled()
+      && needs.unit-tests.result == 'success'
+      && github.actor != 'dependabot[bot]'
+      && needs.changes.outputs.eval != 'false'
     # One eval at a time across the whole repository. Each run makes dozens of
     # Bedrock calls in quick succession; two at once exceed the account's
     # request rate and fail with ThrottlingException. Others wait their turn.

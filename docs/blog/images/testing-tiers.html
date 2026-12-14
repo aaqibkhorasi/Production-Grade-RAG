@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<!-- Source for testing-tiers.png. Render at 2x, 800px wide:
+     Chrome --headless=old --force-device-scale-factor=2 --window-size=800,448 --screenshot -->
+<html><head><meta charset="utf-8">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#fff;color:#1b2536;font-family:Inter,-apple-system,"Helvetica Neue",Arial,sans-serif;width:800px;height:448px;position:relative}
+  h1{position:absolute;left:30px;top:18px;font-size:20px;font-weight:800;letter-spacing:-.2px;color:#1b2536}
+  .sub{position:absolute;left:30px;top:48px;font-size:10.5px;color:#5b6577}
+  .box{position:absolute;border:1.5px solid #1b2536;border-radius:9px;background:#fff;text-align:center;display:flex;flex-direction:column;justify-content:center}
+  .box h2{font-size:12.5px;font-weight:700;margin-bottom:6px}
+  .box p{font-size:8.6px;color:#4b5567;line-height:1.55}
+  .box p b{color:#1b2536;font-weight:600}
+  .gold{left:30px;top:178px;width:150px;height:118px}
+  .hard{left:240px;top:76px;width:280px;height:166px;border-color:#c0392b;background:#fbe9e9}
+  .track{left:240px;top:262px;width:280px;height:136px;border-color:#8a94a6;background:#f1f3f7}
+  .merge{left:580px;top:118px;width:190px;height:82px;border-color:#c0392b}
+  .table{left:580px;top:290px;width:190px;height:80px;border-color:#8a94a6}
+  .sec{font-size:7.6px;letter-spacing:.5px;text-transform:uppercase;color:#8a5a5a;margin:5px 0 2px}
+  .track .sec{color:#6b7385}
+  svg{position:absolute;left:0;top:0}
+  .foot{position:absolute;left:0;right:0;top:420px;text-align:center;font-size:7.8px;color:#8a94a6;font-style:italic}
+</style></head><body>
+<h1>Two kinds of test: ones that block, ones that warn</h1>
+<div class="sub">Only checks I can trust exactly are allowed to fail the build.</div>
+
+<svg width="800" height="470">
+  <defs>
+    <marker id="b" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L7,4 L0,8 z" fill="#2c6cb0"/></marker>
+    <marker id="r" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L7,4 L0,8 z" fill="#c0392b"/></marker>
+    <marker id="g" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L7,4 L0,8 z" fill="#8a94a6"/></marker>
+  </defs>
+  <path d="M180,237 H210 V159 H234" fill="none" stroke="#2c6cb0" stroke-width="1.6" marker-end="url(#b)"/>
+  <path d="M210,237 V330 H234" fill="none" stroke="#2c6cb0" stroke-width="1.6" marker-end="url(#b)"/>
+  <path d="M520,159 H574" fill="none" stroke="#c0392b" stroke-width="1.6" marker-end="url(#r)"/>
+  <path d="M520,330 H574" fill="none" stroke="#8a94a6" stroke-width="1.6" marker-end="url(#g)"/>
+</svg>
+
+<div class="box gold">
+  <h2>Golden set</h2>
+  <p>45 hand-written cases<br>38 answerable<br>7 should decline<br>+ 25 judge checks</p>
+</div>
+
+<div class="box hard">
+  <h2>Hard gates (fail CI)</h2>
+  <div class="sec">Golden set</div>
+  <p>answerable → grounded = True, cites the expected document<br>decline case → grounded = False</p>
+  <div class="sec">Grounding judge · 13 cases</div>
+  <p>accepts 5 correct answers, rejects 8<br>(6 wrong-question answers, 2 with an unsupported claim)</p>
+  <div class="sec">Faithfulness judge · 12 checks</div>
+  <p>passes 6 supported answers, catches the lie planted in each</p>
+</div>
+
+<div class="box track">
+  <h2>Tracked scores (warn only)</h2>
+  <p>Faithfulness · Correctness<br>Contextual Precision · Relevancy · Recall</p>
+  <p style="margin-top:6px">DeepEval, Claude as judge, temperature 0</p>
+</div>
+
+<div class="box merge">
+  <h2>Merge blocked</h2>
+  <p>main is protected,<br>every required CI job must pass</p>
+</div>
+
+<div class="box table">
+  <h2>Job summary table</h2>
+  <p>per-case scores,<br>means per metric</p>
+</div>
+
+<div class="foot">eval/test_golden_qa.py · eval/test_judge_cases.py · eval/test_faithfulness_judge.py · .github/workflows/ci.yml</div>
+</body></html>

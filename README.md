@@ -368,18 +368,18 @@ A 👎 on an answer is a lead for a new golden case, not a case itself. The loop
 
 ## CI
 
-`.github/workflows/ci.yml` runs four jobs on every push and PR to `main`:
+`.github/workflows/ci.yml` runs four jobs on every push and PR to `main`, after a small `changes` job that decides whether the eval is needed:
 
 1. **`unit-tests`** — `pytest tests/`, no credentials needed
-2. **`eval`** — gated behind the first job: builds the vector store from the documents in `data/raw/`, runs `pytest eval/`. Only one eval runs at a time across the repository, because two at once exceed Bedrock's request rate and fail with throttling errors; a newer push to the same pull request cancels the older run
+2. **`eval`** — gated behind the first job: builds the vector store from the documents in `data/raw/`, runs `pytest eval/`. Only one eval runs at a time across the repository, because two at once exceed Bedrock's request rate and fail with throttling errors; a newer push to the same pull request cancels the older run. It is skipped when a change touches only `docs/` or top-level Markdown files, since those cannot change an answer; any other file, a new branch or a manual run gets the full eval
 3. **`web`** — on Node.js 22, `npm ci`, then lint, typecheck, the Vitest suite and a production build of `web/`
 4. **`docker`** — builds the image (`docker build`, with the commit SHA as `GIT_SHA`) to catch a broken `Dockerfile`; nothing is pushed
 
 The eval job needs three repository secrets (**Settings → Secrets and variables → Actions**): `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_REGION`. Three more are optional: set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` to record each eval run as a Langfuse dataset run, and `LANGFUSE_HOST` if your project is not on the default `https://cloud.langfuse.com`. Without them the eval runs untraced. Repository secrets are encrypted, kept out of git history, and masked in logs — unlike a committed `.env`, which is why credentials live there and not in the repo.
 
-Note that CI rebuilds the index from scratch on every run and makes real Bedrock calls, so each run takes about 10 minutes and costs real money.
+Note that the eval rebuilds the index from scratch and makes real Bedrock calls, so each run takes about 12 minutes and costs about $1. A docs-only change skips it.
 
-**`main` is protected.** Changes land through a pull request, and all four jobs above must pass before it can merge. This applies to admins too, and force pushes and branch deletion are blocked. No approving review is required, because the repository has one maintainer.
+**`main` is protected.** Changes land through a pull request, and all four jobs above must pass before it can merge (a skipped eval counts as passed). This applies to admins too, and force pushes and branch deletion are blocked. No approving review is required, because the repository has one maintainer.
 
 **Source watch.** `.github/workflows/source-watch.yml` runs every Monday (and on demand from the Actions tab). It downloads each source in `ingestion/manifest.py` and compares its extracted text with the committed copy in `data/raw/` (`python -m scripts.check_sources` does the same locally, without writing anything). If a source's text has changed, it opens a pull request that replaces the file and refreshes its hash in `data/raw/SOURCES.md`, then starts CI on that branch, so the eval result is on the pull request before anyone merges. The job holds no AWS credentials. It fails visibly if a source cannot be fetched or parsed, for example when it is served a bot-check page. It cannot see a new revision published at a new URL, which SBA does for each new SOP, so `ingestion/manifest.py` still needs a person for that. For it to open pull requests, the repository setting **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests** must be on.
 
