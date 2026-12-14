@@ -65,7 +65,7 @@ Most RAG demos stop at "embed some text, stuff it in a prompt." The interesting 
 
 **Traced, with PII masked first.** Every query is traced to Langfuse step by step, including timings, token counts and user feedback. Bedrock Guardrails masks personal data in those traces before they leave the app.
 
-**CI-gated evaluation.** A 45-case golden set (38 answerable, 7 that should be declined) plus 13 grounding-judge cases and 12 Faithfulness-judge checks, run on every push. See [Evaluation](#evaluation) for what blocks a merge and what only gets tracked.
+**CI-gated evaluation.** A 45-case golden set (38 answerable, 7 that should be declined) plus 13 grounding-judge cases and 12 Faithfulness-judge checks, run on every code change. See [Evaluation](#evaluation) for what blocks a merge and what only gets tracked.
 
 ## Architecture
 
