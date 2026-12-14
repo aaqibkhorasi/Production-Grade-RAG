@@ -6,7 +6,7 @@ These cases feed it known answers. Each one is a real answer from the pipeline
 with the chunks it was given, stored verbatim in faithfulness_cases.json, run
 twice:
 
-- as written, where every claim was checked by hand against the chunks and is
+- as written, where every claim was confirmed against the chunks and is
   supported, so the judge must mark none unsupported; and
 - with one false sentence appended (a 30-year real-estate term with no
   construction, a veteran waiver on the annual fee), which it must flag.

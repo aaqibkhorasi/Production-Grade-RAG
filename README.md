@@ -321,29 +321,29 @@ pytest eval/        # golden set + judge checks — needs AWS credentials, ~12 m
 - it must cite the expected source document
 - a `should_decline` question must produce `grounded=False`
 - the grounding judge must accept 5 correct answers and reject 8: 6 fully sourced answers to the wrong question and 2 that add a claim the notice never makes (`eval/test_judge_cases.py`, see [docs/evaluation.md](docs/evaluation.md#judge-cases-wrong-question-answers))
-- the Faithfulness judge must find no unsupported claim in 6 hand-checked answers, and must flag each of them once a false sentence is appended (`eval/test_faithfulness_judge.py`)
+- the Faithfulness judge must find no unsupported claim in 6 answers whose claims were all confirmed in the retrieved text, and must flag each of them once a false sentence is appended (`eval/test_faithfulness_judge.py`)
 
 **Tracked signals — these warn but do not block.** Five DeepEval metrics judged by Claude on Bedrock: Faithfulness, Contextual Precision, Contextual Relevancy, Contextual Recall, and Correctness (a GEval comparison with each case's reference answer, scored by fixed steps). Set `EVAL_REPORT_JSON=<path>` to save every score with the judge's reason for it.
 
-They are non-blocking on purpose: an LLM judge is the least reliable part of the loop, so it informs the merge decision without making it. It also had a measurable defect. DeepEval's Faithfulness first has the judge summarise the context into "truths", then checks the answer against that summary rather than the retrieved text, so a claim whose sentence the summary dropped was marked unsupported. Hand-checking the 38 claims it rejected found 30 present in the retrieved text. Faithfulness is now checked against the chunks themselves ([`eval/faithfulness.py`](eval/faithfulness.py)), and the judge itself is tested with known answers: it must accept six hand-checked answers and catch one false sentence planted in each ([details](docs/evaluation.md#faithfulness-was-checking-a-summary-of-the-context--fixed)).
+They are non-blocking on purpose: an LLM judge is the least reliable part of the loop, so it informs the merge decision without making it. It also had a measurable defect. DeepEval's Faithfulness first has the judge summarise the context into "truths", then checks the answer against that summary rather than the retrieved text, so a claim whose sentence the summary dropped was marked unsupported. Checking the 38 claims it rejected against the retrieved text found 30 present in it. Faithfulness is now checked against the chunks themselves ([`eval/faithfulness.py`](eval/faithfulness.py)), and the judge itself is tested with known answers: it must accept six answers whose claims were all confirmed in the retrieved text and catch one false sentence planted in each ([details](docs/evaluation.md#faithfulness-was-checking-a-summary-of-the-context--fixed)).
 
 A `NonAdvice` metric was tried and removed: in a regulatory-explainer domain it scored 0.0 on accurate restatements of SBA policy, which is exactly what the system is supposed to produce.
 
-**What the tracked metrics currently say.** The latest full run (45 cases, `REWRITE_MODE=on_weak`, program filter on):
+**What the tracked metrics currently say.** The latest CI run (45 cases, `REWRITE_MODE=on_weak`, program filter on):
 
 | | Result |
 | --- | --- |
 | Hard gates (grounded + cites the expected document) | 45 of 45 |
 | Judge checks (grounding judge + Faithfulness judge) | 25 of 25 |
-| Faithfulness below threshold / mean | 0 of 38 / 0.990 |
-| Answers with an unsupported claim | 2 of 38 |
+| Faithfulness below threshold / mean | 1 of 38 / 0.979 |
+| Answers with an unsupported claim | 3 of 38 |
 | Contextual Precision below threshold / mean | 2 of 37 / 0.966 |
 | Contextual Relevancy below threshold / mean | 16 of 38 / 0.687 |
 | Contextual Recall below threshold / mean | 0 of 38 / 1.000 |
-| Correctness below threshold / mean | 8 of 38 / 0.789 |
-| Pipeline latency p50 / p95 (graph only, no cache) | 3.8 s / 5.9 s |
+| Correctness below threshold / mean | 8 of 38 / 0.787 |
+| Pipeline latency p50 / p95 (graph only, no cache) | 3.4 s / 5.7 s |
 
-(Counts below 38 mean the judge errored on that metric for a case and it was skipped.) How the set grew from 25 cases, and what the program filter changed, are in [docs/evaluation.md](docs/evaluation.md#the-golden-set-grew-from-25-to-43-cases) and [below it](docs/evaluation.md#program-filter-wcp-vs-standard-7a--measured-adopted). Faithfulness was the weakest score until the judge was found to be checking a summary of the context rather than the context itself; checked against the retrieved text it went from 16 of 38 below threshold to 0, and the two answers it still flags each overstate a rule (`sop-04` calls Form 1050 universal where the source exempts Express and Small loans). Relevancy and Correctness are now the weakest: retrieved chunks carry text around the answer, and answers sometimes drop an exception the source attaches ([details](docs/evaluation.md#faithfulness-was-checking-a-summary-of-the-context--fixed)).
+(Counts below 38 mean the judge errored on that metric for a case and it was skipped.) How the set grew from 25 cases, and what the program filter changed, are in [docs/evaluation.md](docs/evaluation.md#the-golden-set-grew-from-25-to-43-cases) and [below it](docs/evaluation.md#program-filter-wcp-vs-standard-7a--measured-adopted). Faithfulness was the weakest score until the judge was found to be checking a summary of the context rather than the context itself; checked against the retrieved text it went from 16 of 38 below threshold to 0–1 across runs, and the answers it still flags overstate a rule (`sop-04` calls Form 1050 universal where the source exempts Express and Small loans). Relevancy and Correctness are now the weakest: retrieved chunks carry text around the answer, and answers sometimes drop an exception the source attaches ([details](docs/evaluation.md#faithfulness-was-checking-a-summary-of-the-context--fixed)).
 
 **What each part of the pipeline is worth.** Each row removes one feature and re-runs the whole eval on the same day, index and judge (`EVAL_ABLATION=<feature> pytest eval/`; retrieval columns from `python -m eval.retrieval_metrics --all`). The reranker matters most: without it, 5 hard gates fail and the context pads to 5 chunks. The relevance floor adds no hard-gate passes but keeps 57% of noise out of the context. BM25 and vector search each rescue cases the other misses. Method and caveats: [docs/evaluation.md](docs/evaluation.md#feature-ablation--what-each-part-is-worth).
 

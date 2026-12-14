@@ -9,6 +9,7 @@
   h1{font-family:-apple-system,"SF Pro Display","Helvetica Neue",sans-serif;font-size:38px;font-weight:700;letter-spacing:-.5px}
   .sub{color:var(--dim);font-size:14.5px;margin-top:8px;line-height:1.6}
   .sub b{color:var(--fg)}
+  .key{margin-top:14px;font-size:19px;font-weight:600;color:var(--fg)}
   table{width:100%;border-collapse:collapse;margin-top:26px;font-size:15px}
   th{color:var(--dim);font-weight:500;text-align:left;padding:8px 10px;font-size:12px;text-transform:uppercase;letter-spacing:.6px;vertical-align:bottom}
   th.grp{color:var(--blue);border-bottom:1px solid var(--line);text-align:center;font-size:11.5px}
@@ -33,6 +34,7 @@
 <h1>What each part of my RAG pipeline is actually worth</h1>
 <div class="sub">Q&amp;A over U.S. SBA lending rules · 45 golden questions (38 answerable, 7 off-topic) · same day, same index, same judge (Claude Haiku 4.5, temperature 0).<br>
 Each row removes <b>one</b> feature from the full pipeline. <span class="g">green</span> = better than full, <span class="r">red</span> = worse.</div>
+<div class="key"><span class="r">Red</span> = worse without this part, so the part is worth keeping. A mostly red row is a feature earning its place.</div>
 
 <table>
 <tr><th></th><th class="grp" colspan="1">Gate</th><th class="grp sep" colspan="4">Retrieval · did it find the right document?</th><th class="grp sep" colspan="3">Answer quality · LLM judge, mean (cases &lt; 0.7)</th><th></th></tr>
