@@ -205,7 +205,7 @@ Full run with the fix (45 cases, the same pipeline):
 | Contextual Recall below 0.7 / mean | 0 of 38 / 1.000 | 0 of 38 / 1.000 |
 | Correctness below 0.7 / mean | 9 of 38 / 0.784 | 8 of 38 / 0.789 |
 
-Only Faithfulness moves, as it should: the answers did not change, the measurement did. The two answers still flagged are real overstatements. `sop-04` says Form 1050 is required for every SBA loan, where the source exempts SBA Express, Export Express and 7(a) Small Loans; `sop-06` says accrued standby interest is "added to the standby debt", where the source says the principal. Both are the writer stating a rule more broadly than its source, the same pattern Correctness shows, and the next change targets it.
+The PR's CI run gave 1 of 38 below 0.7 (mean 0.979) and 3 answers with an unsupported claim (`cfr-05`, `sop-04`, `sop-05`), the judge's usual run-to-run spread. Only Faithfulness moves, as it should: the answers did not change, the measurement did. The two answers still flagged are real overstatements. `sop-04` says Form 1050 is required for every SBA loan, where the source exempts SBA Express, Export Express and 7(a) Small Loans; `sop-06` says accrued standby interest is "added to the standby debt", where the source says the principal. Both are the writer stating a rule more broadly than its source, the same pattern Correctness shows, and the next change targets it.
 
 ## Feature ablation — what each part is worth
 

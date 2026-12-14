@@ -24,5 +24,8 @@ langfuse==5.3.0
 
 # Offline RAG quality evaluation (eval/test_golden_qa.py). aiobotocore is
 # required by deepeval's AmazonBedrockModel judge, not used elsewhere.
-deepeval
+# Pinned: eval/faithfulness.py replaces FaithfulnessMetric's private
+# truths-extraction step, and a judge release can move every score. Upgrade
+# deliberately, with tests/test_eval_faithfulness.py and one eval run.
+deepeval==4.3.7
 aiobotocore

@@ -48,3 +48,17 @@ def test_only_yes_counts_as_supported():
 
 def test_no_verdicts_means_no_unsupported_claims():
     assert unsupported_claims(SimpleNamespace(verdicts=None)) == 0
+
+
+def test_deepeval_still_judges_claims_against_the_truths_we_replace():
+    # The fix replaces two private methods. If a DeepEval release renamed them
+    # or stopped judging against self.truths, the patch would silently do
+    # nothing and Faithfulness would go back to grading a summary.
+    import inspect
+
+    from deepeval.metrics import FaithfulnessMetric
+
+    source = inspect.getsource(FaithfulnessMetric)
+    assert "self._generate_truths(" in source
+    assert "self._a_generate_truths(" in source
+    assert '"\\n\\n".join(self.truths)' in source
